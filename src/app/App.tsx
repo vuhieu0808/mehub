@@ -8,6 +8,7 @@ import {
   User as UserIcon,
   type LucideIcon,
 } from "lucide-react";
+import { FilesView } from "../features/files/FilesView";
 import { LoginView } from "../features/auth/LoginView";
 import { LinksView } from "../features/links/LinksView";
 import { NotesView } from "../features/notes/NotesView";
@@ -44,19 +45,6 @@ const TABS: TabItem[] = [
     icon: Link2,
   },
 ];
-
-function PlaceholderTabView({ tab }: { tab: TabItem }) {
-  const Icon = tab.icon;
-  return (
-    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
-      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
-        <Icon className="h-6 w-6" />
-      </div>
-      <h2 className="text-lg font-semibold text-slate-900">{tab.label}</h2>
-      <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">{tab.description}</p>
-    </div>
-  );
-}
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -227,12 +215,12 @@ export function App() {
           <div className="mb-5">
             <h1 className="text-xl font-semibold text-slate-900">{currentTab.label}</h1>
           </div>
-          {activeTab === "notes" ? (
+          {activeTab === "files" ? (
+            <FilesView />
+          ) : activeTab === "notes" ? (
             <NotesView />
-          ) : activeTab === "links" ? (
-            <LinksView />
           ) : (
-            <PlaceholderTabView tab={currentTab} />
+            <LinksView />
           )}
         </div>
       </main>
