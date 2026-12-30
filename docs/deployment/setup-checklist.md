@@ -18,9 +18,9 @@ Tài liệu này tổng hợp các bước cài đặt thực tế từ đầu t
    - Lưu lại `GOOGLE_CLIENT_ID` và `GOOGLE_CLIENT_SECRET`.
 5. Lấy `GOOGLE_DRIVE_REFRESH_TOKEN` trên máy local:
    ```bash
-   cd server
+   cd src/backend
    cp .env.example .env
-   # Điền GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET vào server/.env
+   # Điền GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET vào src/backend/.env
    npm install
    npm run drive:token
    ```
@@ -35,8 +35,8 @@ Tài liệu này tổng hợp các bước cài đặt thực tế từ đầu t
 2. Lấy chuỗi kết nối `DATABASE_URL` (có SSL nếu dịch vụ yêu cầu, ví dụ `?sslmode=require`).
 3. Chạy migration tạo bảng (`users`, `files`, `notes`, `links`) và seed tài khoản admin đầu tiên:
    ```bash
-   cd server
-   # Đặt DATABASE_URL và thông tin admin trong server/.env hoặc biến môi trường shell
+   cd src/backend
+   # Đặt DATABASE_URL và thông tin admin trong src/backend/.env hoặc biến môi trường shell
    npm run migrate
 
    SEED_ADMIN_EMAIL=admin@example.com \
@@ -48,11 +48,11 @@ Tài liệu này tổng hợp các bước cài đặt thực tế từ đầu t
 
 ---
 
-## 3. Backend API trên Render Free (`server/`)
+## 3. Backend API trên Render Free (`src/backend/`)
 
 1. Tạo **Web Service** mới trên Render, kết nối repository **mehub**.
 2. Cấu hình build & start:
-   - **Root Directory:** `server`
+   - **Root Directory:** `src/backend`
    - **Build Command:** `npm install && npm run build`
    - **Start Command:** `npm start`
    - **Health Check Path:** `/api/health`
@@ -80,7 +80,7 @@ Tài liệu này tổng hợp các bước cài đặt thực tế từ đầu t
 1. Import repository **mehub** vào Vercel.
 2. Cấu hình project:
    - **Framework Preset:** `Vite`
-   - **Root Directory:** `.` (thư mục gốc)
+   - **Root Directory:** `src/frontend`
    - **Build Command:** `npm run build`
    - **Output Directory:** `dist`
 3. Thêm Environment Variable:
@@ -92,10 +92,11 @@ Tài liệu này tổng hợp các bước cài đặt thực tế từ đầu t
 
 ## 5. Đóng gói Android APK bằng Capacitor
 
-File cấu hình [`capacitor.config.ts`](../../capacitor.config.ts) đã được chuẩn bị sẵn với `appId: "app.mehub.personal"`, `appName: "mehub"`, `webDir: "dist"` và `server.androidScheme: "https"`.
+File cấu hình [`capacitor.config.ts`](../../src/frontend/capacitor.config.ts) đã được chuẩn bị sẵn với `appId: "app.mehub.personal"`, `appName: "mehub"`, `webDir: "dist"` và `server.androidScheme: "https"`.
 
 1. Build `dist/` với URL backend production:
    ```bash
+   cd src/frontend
    VITE_API_BASE_URL=https://<ten-service>.onrender.com npm run build
    ```
 2. Cài đặt Capacitor (chỉ làm một lần khi bắt đầu đóng gói Android) và đồng bộ thư mục `dist/`:

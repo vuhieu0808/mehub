@@ -1,28 +1,34 @@
 # Dependencies
 node_modules/
-server/node_modules/
+src/frontend/node_modules/
+src/backend/node_modules/
 
 # Build outputs
 dist/
-server/dist/
+src/frontend/dist/
+src/backend/dist/
 *.tsbuildinfo
 
 # Environment & secrets
 .env
 .env.*
 !.env.example
-server/.env
-server/.env.*
-!server/.env.example
+src/frontend/.env
+src/frontend/.env.*
+!src/frontend/.env.example
+src/backend/.env
+src/backend/.env.*
+!src/backend/.env.example
+src/backend/config/*.json
 
 # Tauri / Rust
-src-tauri/target/
+src/frontend/src-tauri/target/
 
 # Capacitor / Android
-android/app/build/
-android/build/
-android/.gradle/
-android/local.properties
+src/frontend/android/app/build/
+src/frontend/android/build/
+src/frontend/android/.gradle/
+src/frontend/android/local.properties
 *.apk
 *.aab
 *.jks
