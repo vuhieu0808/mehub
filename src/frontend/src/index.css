@@ -25,36 +25,36 @@
 
 @layer components {
   .glass-chrome {
-    background: rgba(255, 255, 255, 0.28);
-    backdrop-filter: blur(28px) saturate(190%);
-    -webkit-backdrop-filter: blur(28px) saturate(190%);
-    border: 1px solid rgba(255, 255, 255, 0.62);
+    background: rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.52);
     box-shadow:
-      0 16px 40px -12px rgba(15, 23, 42, 0.16),
-      0 2px 8px rgba(15, 23, 42, 0.06),
-      inset 0 1px 0 rgba(255, 255, 255, 0.75),
-      inset 0 -1px 0 rgba(255, 255, 255, 0.2);
+      0 16px 40px -12px rgba(15, 23, 42, 0.18),
+      0 2px 8px rgba(15, 23, 42, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.7),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.18);
   }
 
   .glass-surface {
-    background: rgba(255, 255, 255, 0.48);
-    backdrop-filter: blur(24px) saturate(180%);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
-    border: 1px solid rgba(255, 255, 255, 0.68);
+    background: rgba(255, 255, 255, 0.24);
+    backdrop-filter: blur(16px) saturate(150%);
+    -webkit-backdrop-filter: blur(16px) saturate(150%);
+    border: 1px solid rgba(255, 255, 255, 0.58);
     box-shadow:
-      0 10px 30px -12px rgba(15, 23, 42, 0.12),
-      0 1px 3px rgba(15, 23, 42, 0.05),
-      inset 0 1px 0 rgba(255, 255, 255, 0.8);
+      0 10px 30px -12px rgba(15, 23, 42, 0.14),
+      0 1px 3px rgba(15, 23, 42, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.75);
   }
 
   .glass-control {
-    background: rgba(255, 255, 255, 0.42);
-    backdrop-filter: blur(14px) saturate(150%);
-    -webkit-backdrop-filter: blur(14px) saturate(150%);
-    border: 1px solid rgba(255, 255, 255, 0.65);
+    background: rgba(255, 255, 255, 0.24);
+    backdrop-filter: blur(10px) saturate(140%);
+    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.56);
     box-shadow:
-      0 2px 8px -4px rgba(15, 23, 42, 0.08),
-      inset 0 1px 0 rgba(255, 255, 255, 0.72);
+      0 2px 8px -4px rgba(15, 23, 42, 0.1),
+      inset 0 1px 0 rgba(255, 255, 255, 0.65);
     transition:
       background-color 160ms ease,
       border-color 160ms ease,
@@ -63,25 +63,25 @@
   }
 
   .glass-control:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.62);
+    background: rgba(255, 255, 255, 0.42);
   }
 
   .glass-control:focus {
-    background: rgba(255, 255, 255, 0.76);
-    border-color: rgba(14, 165, 233, 0.65);
+    background: rgba(255, 255, 255, 0.58);
+    border-color: rgba(14, 165, 233, 0.7);
     box-shadow:
-      0 0 0 3px rgba(14, 165, 233, 0.2),
-      inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      0 0 0 3px rgba(14, 165, 233, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.85);
     outline: none;
   }
 
   .glass-pill-active {
-    background: rgba(255, 255, 255, 0.72);
+    background: rgba(255, 255, 255, 0.52);
     color: #0369a1;
-    border: 1px solid rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.8);
     box-shadow:
-      0 6px 16px -6px rgba(15, 23, 42, 0.14),
-      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      0 6px 16px -6px rgba(15, 23, 42, 0.16),
+      inset 0 1px 0 rgba(255, 255, 255, 0.9);
   }
 
   .glass-btn-primary {
