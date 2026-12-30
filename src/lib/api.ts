@@ -56,7 +56,12 @@ async function fetchWithAuth(path: string, init: RequestInit = {}): Promise<Resp
   }
 
   let res = await fetch(`${API_BASE}${path}`, { ...init, headers });
-  if (res.status === 401 && tokens?.refreshToken && !path.startsWith("/api/auth/")) {
+  if (
+    res.status === 401 &&
+    tokens?.refreshToken &&
+    path !== "/api/auth/login" &&
+    path !== "/api/auth/refresh"
+  ) {
     const newAccess = await tryRefresh();
     if (newAccess) {
       headers.set("Authorization", `Bearer ${newAccess}`);
