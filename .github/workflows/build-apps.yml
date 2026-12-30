@@ -1,0 +1,100 @@
+name: Build Mobile & Desktop Apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "Backend HTTPS URL (e.g. https://mehub-api.onrender.com)"
+        required: true
+        type: string
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-android-apk:
+    name: Build Android APK (Capacitor)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web dist
+        env:
+          VITE_API_BASE_URL: ${{ inputs.api_base_url || vars.VITE_API_BASE_URL || 'http://localhost:3001' }}
+        run: npm run build
+
+      - name: Add & sync Capacitor Android
+        run: |
+          if [ ! -d "android" ]; then
+            npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mehub-android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  build-desktop-windows:
+    name: Build Windows Installer (Tauri)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check if Tauri is initialized
+        id: check-tauri
+        shell: pwsh
+        run: |
+          if (Test-Path "src-tauri/tauri.conf.json") {
+            "exists=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "::notice::src-tauri/tauri.conf.json not found. Skipping Tauri build until initialized."
+            "exists=false" >> $env:GITHUB_OUTPUT
+          }
+
+      - uses: actions/setup-node@v4
+        if: steps.check-tauri.outputs.exists == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.check-tauri.outputs.exists == 'true'
+
+      - name: Install dependencies
+        if: steps.check-tauri.outputs.exists == 'true'
+        run: npm ci
+
+      - name: Build Tauri Windows installer
+        if: steps.check-tauri.outputs.exists == 'true'
+        env:
+          VITE_API_BASE_URL: ${{ inputs.api_base_url || vars.VITE_API_BASE_URL || 'http://localhost:3001' }}
+        run: npx @tauri-apps/cli@latest build
+
+      - name: Upload Windows installers
+        if: steps.check-tauri.outputs.exists == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mehub-windows-installers
+          path: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*.exe
