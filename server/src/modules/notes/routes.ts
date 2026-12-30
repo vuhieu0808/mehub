@@ -3,13 +3,22 @@ import { z } from "zod";
 import type { DbClient } from "../../db/pool.js";
 
 const createNoteSchema = z.object({
-  title: z.string().min(1).max(200),
+  title: z.string().trim().min(1).max(200),
   content: z.string().max(100000),
   tags: z.array(z.string().min(1).max(40)).max(20).default([]),
   isPinned: z.boolean().default(false),
 });
 
 const patchNoteSchema = createNoteSchema.partial();
+
+const idParamSchema = z.object({
+  id: z.string().uuid(),
+});
+
+const listNotesQuerySchema = z.object({
+  q: z.string().optional(),
+  tag: z.string().optional(),
+});
 
 interface NoteRow {
   id: string;
@@ -38,8 +47,12 @@ export function registerNoteRoutes(
   db: DbClient,
   requireAuth: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>
 ) {
-  app.get("/api/notes", { preHandler: requireAuth }, async (request) => {
-    const query = request.query as { q?: string; tag?: string };
+  app.get("/api/notes", { preHandler: requireAuth }, async (request, reply) => {
+    const queryParsed = listNotesQuerySchema.safeParse(request.query);
+    if (!queryParsed.success) {
+      return reply.code(400).send({ error: "INVALID_QUERY" });
+    }
+    const query = queryParsed.data;
     const params: unknown[] = [request.authUser!.id];
     const conditions = ["user_id = $1"];
 
@@ -80,7 +93,11 @@ export function registerNoteRoutes(
   });
 
   app.patch("/api/notes/:id", { preHandler: requireAuth }, async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const paramsParsed = idParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      return reply.code(400).send({ error: "INVALID_ID" });
+    }
+    const { id } = paramsParsed.data;
     const parsed = patchNoteSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
@@ -108,7 +125,11 @@ export function registerNoteRoutes(
   });
 
   app.delete("/api/notes/:id", { preHandler: requireAuth }, async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const paramsParsed = idParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      return reply.code(400).send({ error: "INVALID_ID" });
+    }
+    const { id } = paramsParsed.data;
     const res = await db.query<{ id: string }>(
       `DELETE FROM notes WHERE id = $1 AND user_id = $2 RETURNING id`,
       [id, request.authUser!.id]

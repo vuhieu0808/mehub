@@ -11,7 +11,19 @@ const initUploadSchema = z.object({
 });
 
 const completeSchema = z.object({
-  driveFileId: z.string().min(1).max(200),
+  driveFileId: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[A-Za-z0-9_-]+$/),
+});
+
+const idParamSchema = z.object({
+  id: z.string().uuid(),
+});
+
+const listFilesQuerySchema = z.object({
+  q: z.string().optional(),
 });
 
 interface FileRow {
@@ -53,8 +65,12 @@ export function registerFileRoutes(
   drive: DriveClient,
   requireAuth: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>
 ) {
-  app.get("/api/files", { preHandler: requireAuth }, async (request) => {
-    const query = request.query as { q?: string };
+  app.get("/api/files", { preHandler: requireAuth }, async (request, reply) => {
+    const queryParsed = listFilesQuerySchema.safeParse(request.query);
+    if (!queryParsed.success) {
+      return reply.code(400).send({ error: "INVALID_QUERY" });
+    }
+    const query = queryParsed.data;
     const params: unknown[] = [request.authUser!.id];
     const conditions = ["user_id = $1", "status = 'ready'"];
 
@@ -116,18 +132,25 @@ export function registerFileRoutes(
   });
 
   app.post("/api/files/:id/complete", { preHandler: requireAuth }, async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const paramsParsed = idParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      return reply.code(400).send({ error: "INVALID_ID" });
+    }
+    const { id } = paramsParsed.data;
     const parsed = completeSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
     }
     const userId = request.authUser!.id;
 
-    const existing = await db.query<{ id: string }>(
-      `SELECT id FROM files WHERE id = $1 AND user_id = $2 LIMIT 1`,
+    const existing = await db.query<{ id: string; status: string }>(
+      `SELECT id, status FROM files WHERE id = $1 AND user_id = $2 LIMIT 1`,
       [id, userId]
     );
     if (!existing.rows[0]) return reply.code(404).send({ error: "NOT_FOUND" });
+    if (existing.rows[0].status !== "pending") {
+      return reply.code(409).send({ error: "FILE_ALREADY_READY" });
+    }
 
     const userRes = await db.query<{ drive_folder_id: string | null }>(
       `SELECT drive_folder_id FROM users WHERE id = $1 LIMIT 1`,
@@ -142,18 +165,28 @@ export function registerFileRoutes(
 
       const updated = await db.query<FileRow>(
         `UPDATE files SET drive_file_id = $1, status = 'ready', updated_at = now()
-         WHERE id = $2 AND user_id = $3
+         WHERE id = $2 AND user_id = $3 AND status = 'pending'
          RETURNING *`,
         [parsed.data.driveFileId, id, userId]
       );
+      if (!updated.rows[0]) {
+        return reply.code(409).send({ error: "FILE_ALREADY_READY" });
+      }
       return { file: mapFile(updated.rows[0]) };
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.code === "23505") {
+        return reply.code(409).send({ error: "DRIVE_FILE_ALREADY_LINKED" });
+      }
       return handleDriveError(err, reply);
     }
   });
 
   app.get("/api/files/:id/download", { preHandler: requireAuth }, async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const paramsParsed = idParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      return reply.code(400).send({ error: "INVALID_ID" });
+    }
+    const { id } = paramsParsed.data;
     const res = await db.query<{
       drive_file_id: string | null;
       name: string;
@@ -179,21 +212,30 @@ export function registerFileRoutes(
   });
 
   app.delete("/api/files/:id", { preHandler: requireAuth }, async (request, reply) => {
-    const { id } = request.params as { id: string };
-    const res = await db.query<{ drive_file_id: string | null }>(
-      `DELETE FROM files WHERE id = $1 AND user_id = $2 RETURNING drive_file_id`,
+    const paramsParsed = idParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      return reply.code(400).send({ error: "INVALID_ID" });
+    }
+    const { id } = paramsParsed.data;
+    const existing = await db.query<{ drive_file_id: string | null }>(
+      `SELECT drive_file_id FROM files WHERE id = $1 AND user_id = $2 LIMIT 1`,
       [id, request.authUser!.id]
     );
-    const removed = res.rows[0];
-    if (!removed) return reply.code(404).send({ error: "NOT_FOUND" });
+    const row = existing.rows[0];
+    if (!row) return reply.code(404).send({ error: "NOT_FOUND" });
 
-    if (removed.drive_file_id) {
+    if (row.drive_file_id) {
       try {
-        await drive.deleteFile(removed.drive_file_id);
+        await drive.deleteFile(row.drive_file_id);
       } catch (err) {
         return handleDriveError(err, reply);
       }
     }
+
+    await db.query(`DELETE FROM files WHERE id = $1 AND user_id = $2`, [
+      id,
+      request.authUser!.id,
+    ]);
     return reply.code(204).send();
   });
 }

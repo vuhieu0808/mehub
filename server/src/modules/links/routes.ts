@@ -5,19 +5,28 @@ import type { DbClient } from "../../db/pool.js";
 const httpUrlSchema = z
   .string()
   .url()
-  .refine(
-    (value) => value.startsWith("https://") || value.startsWith("http://"),
-    "URL must use http or https"
-  );
+  .refine((value) => {
+    const protocol = new URL(value).protocol;
+    return protocol === "https:" || protocol === "http:";
+  }, "URL must use http or https");
 
 const createLinkSchema = z.object({
   url: httpUrlSchema,
-  title: z.string().min(1).max(200),
+  title: z.string().trim().min(1).max(200),
   description: z.string().max(1000).nullable().optional(),
   tags: z.array(z.string().min(1).max(40)).max(20).default([]),
 });
 
 const patchLinkSchema = createLinkSchema.partial();
+
+const idParamSchema = z.object({
+  id: z.string().uuid(),
+});
+
+const listLinksQuerySchema = z.object({
+  q: z.string().optional(),
+  tag: z.string().optional(),
+});
 
 interface LinkRow {
   id: string;
@@ -46,8 +55,12 @@ export function registerLinkRoutes(
   db: DbClient,
   requireAuth: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>
 ) {
-  app.get("/api/links", { preHandler: requireAuth }, async (request) => {
-    const query = request.query as { q?: string; tag?: string };
+  app.get("/api/links", { preHandler: requireAuth }, async (request, reply) => {
+    const queryParsed = listLinksQuerySchema.safeParse(request.query);
+    if (!queryParsed.success) {
+      return reply.code(400).send({ error: "INVALID_QUERY" });
+    }
+    const query = queryParsed.data;
     const params: unknown[] = [request.authUser!.id];
     const conditions = ["user_id = $1"];
 
@@ -90,7 +103,11 @@ export function registerLinkRoutes(
   });
 
   app.patch("/api/links/:id", { preHandler: requireAuth }, async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const paramsParsed = idParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      return reply.code(400).send({ error: "INVALID_ID" });
+    }
+    const { id } = paramsParsed.data;
     const parsed = patchLinkSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
@@ -118,7 +135,11 @@ export function registerLinkRoutes(
   });
 
   app.delete("/api/links/:id", { preHandler: requireAuth }, async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const paramsParsed = idParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      return reply.code(400).send({ error: "INVALID_ID" });
+    }
+    const { id } = paramsParsed.data;
     const res = await db.query<{ id: string }>(
       `DELETE FROM links WHERE id = $1 AND user_id = $2 RETURNING id`,
       [id, request.authUser!.id]

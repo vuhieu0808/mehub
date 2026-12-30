@@ -6,14 +6,18 @@ import { hashPassword } from "../auth/tokens.js";
 const createUserSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
-  displayName: z.string().min(1).max(120),
+  displayName: z.string().trim().min(1).max(120),
   role: z.enum(["admin", "member"]).default("member"),
 });
 
 const patchUserSchema = z.object({
-  displayName: z.string().min(1).max(120).optional(),
+  displayName: z.string().trim().min(1).max(120).optional(),
   role: z.enum(["admin", "member"]).optional(),
   isActive: z.boolean().optional(),
+});
+
+const idParamSchema = z.object({
+  id: z.string().uuid(),
 });
 
 export function registerUserAdminRoutes(
@@ -60,7 +64,11 @@ export function registerUserAdminRoutes(
   });
 
   app.patch("/api/admin/users/:id", { preHandler: requireAdmin }, async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const paramsParsed = idParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      return reply.code(400).send({ error: "INVALID_ID" });
+    }
+    const { id } = paramsParsed.data;
     const parsed = patchUserSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });

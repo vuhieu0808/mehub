@@ -33,8 +33,9 @@ function createFilesDb(): DbClient {
         return { rows: [] as T[], rowCount: u ? 1 : 0 };
       }
       if (sql.startsWith("insert into files")) {
+        const id = `00000000-0000-0000-0000-${String(files.length + 1).padStart(12, "0")}`;
         const row = {
-          id: `f-${files.length + 1}`,
+          id,
           user_id: params[0],
           name: params[1],
           mime_type: params[2],
@@ -52,7 +53,9 @@ function createFilesDb(): DbClient {
         return { rows: row ? ([row] as T[]) : [], rowCount: row ? 1 : 0 };
       }
       if (sql.startsWith("update files set drive_file_id = $1, status = 'ready'")) {
-        const row = files.find((f) => f.id === params[1] && f.user_id === params[2]);
+        const row = files.find(
+          (f) => f.id === params[1] && f.user_id === params[2] && f.status === "pending"
+        );
         if (!row) return { rows: [] as T[], rowCount: 0 };
         row.drive_file_id = params[0];
         row.status = "ready";
@@ -220,5 +223,83 @@ describe("files API", () => {
     expect(authRes.statusCode).toBe(502);
     expect(authRes.json().error).toBe("DRIVE_AUTH_ERROR");
     await appAuth.close();
+  });
+
+  it("rejects invalid driveFileId, duplicate complete, non-UUID :id, and preserves row on delete failure", async () => {
+    const drive: DriveClient = {
+      ensureUserFolder: vi.fn().mockResolvedValue("folder-u1"),
+      createResumableUploadUrl: vi.fn().mockResolvedValue("https://drive.example/upload"),
+      verifyFileInFolder: vi.fn().mockResolvedValue(true),
+      downloadFile: vi.fn(),
+      deleteFile: vi.fn().mockRejectedValue(new DriveAuthError("Token expired")),
+    };
+    const app = await buildApp({ db: createFilesDb(), env, drive });
+    const tokenA = signAccessToken({ id: "u1", role: "member" }, env);
+
+    const badId = await app.inject({
+      method: "DELETE",
+      url: "/api/files/not-a-uuid",
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(badId.statusCode).toBe(400);
+    expect(badId.json().error).toBe("INVALID_ID");
+
+    const badQuery = await app.inject({
+      method: "GET",
+      url: "/api/files?q=a&q=b",
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(badQuery.statusCode).toBe(400);
+    expect(badQuery.json().error).toBe("INVALID_QUERY");
+
+    const init = await app.inject({
+      method: "POST",
+      url: "/api/files/init-upload",
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { name: "doc.txt", mimeType: "text/plain", sizeBytes: 5 },
+    });
+    const { fileId } = init.json();
+
+    const traversal = await app.inject({
+      method: "POST",
+      url: `/api/files/${fileId}/complete`,
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { driveFileId: "../other" },
+    });
+    expect(traversal.statusCode).toBe(400);
+
+    const firstComplete = await app.inject({
+      method: "POST",
+      url: `/api/files/${fileId}/complete`,
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { driveFileId: "valid_id-123" },
+    });
+    expect(firstComplete.statusCode).toBe(200);
+
+    const secondComplete = await app.inject({
+      method: "POST",
+      url: `/api/files/${fileId}/complete`,
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { driveFileId: "valid_id-456" },
+    });
+    expect(secondComplete.statusCode).toBe(409);
+    expect(secondComplete.json().error).toBe("FILE_ALREADY_READY");
+
+    const delFail = await app.inject({
+      method: "DELETE",
+      url: `/api/files/${fileId}`,
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(delFail.statusCode).toBe(502);
+
+    const stillThere = await app.inject({
+      method: "GET",
+      url: "/api/files",
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(stillThere.json().files).toHaveLength(1);
+    expect(stillThere.json().files[0].id).toBe(fileId);
+
+    await app.close();
   });
 });

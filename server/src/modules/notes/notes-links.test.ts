@@ -48,8 +48,9 @@ function createDb(): DbClient {
         return { rows: found as T[], rowCount: found.length };
       }
       if (sql.startsWith("insert into notes")) {
+        const id = `10000000-0000-0000-0000-${String(notes.length + 1).padStart(12, "0")}`;
         const row: MockNote = {
-          id: `n-${notes.length + 1}`,
+          id,
           user_id: params[0],
           title: String(params[1]),
           content: String(params[2]),
@@ -97,8 +98,9 @@ function createDb(): DbClient {
         return { rows: [{ id: params[0] }] as T[], rowCount: 1 };
       }
       if (sql.startsWith("insert into links")) {
+        const id = `20000000-0000-0000-0000-${String(links.length + 1).padStart(12, "0")}`;
         const row: MockLink = {
-          id: `l-${links.length + 1}`,
+          id,
           user_id: params[0],
           url: String(params[1]),
           title: String(params[2]),
@@ -325,6 +327,31 @@ describe("notes & links isolation", () => {
       headers: { authorization: `Bearer ${tokenA}` },
     });
     expect(delLink.statusCode).toBe(204);
+
+    const upperLink = await app.inject({
+      method: "POST",
+      url: "/api/links",
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { url: "HTTPS://example.com", title: "Uppercase Scheme" },
+    });
+    expect(upperLink.statusCode).toBe(201);
+
+    const badNoteId = await app.inject({
+      method: "PATCH",
+      url: "/api/notes/not-a-uuid",
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { title: "Bad ID" },
+    });
+    expect(badNoteId.statusCode).toBe(400);
+    expect(badNoteId.json().error).toBe("INVALID_ID");
+
+    const badLinkQuery = await app.inject({
+      method: "GET",
+      url: "/api/links?q=a&q=b",
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(badLinkQuery.statusCode).toBe(400);
+    expect(badLinkQuery.json().error).toBe("INVALID_QUERY");
 
     await app.close();
   });

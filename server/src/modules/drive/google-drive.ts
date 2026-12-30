@@ -112,15 +112,17 @@ export function createGoogleDriveClient(config: GoogleDriveConfig): DriveClient 
     },
 
     async verifyFileInFolder(driveFileId: string, folderId: string) {
-      const res = await driveFetch(`${DRIVE_API}/files/${driveFileId}?fields=id,parents,trashed`);
+      const encodedId = encodeURIComponent(driveFileId);
+      const res = await driveFetch(`${DRIVE_API}/files/${encodedId}?fields=id,parents,trashed`);
       const data = (await res.json()) as { parents?: string[]; trashed?: boolean };
       return !data.trashed && Boolean(data.parents?.includes(folderId));
     },
 
     async downloadFile(driveFileId: string) {
-      const metaRes = await driveFetch(`${DRIVE_API}/files/${driveFileId}?fields=mimeType`);
+      const encodedId = encodeURIComponent(driveFileId);
+      const metaRes = await driveFetch(`${DRIVE_API}/files/${encodedId}?fields=mimeType`);
       const meta = (await metaRes.json()) as { mimeType?: string };
-      const fileRes = await driveFetch(`${DRIVE_API}/files/${driveFileId}?alt=media`);
+      const fileRes = await driveFetch(`${DRIVE_API}/files/${encodedId}?alt=media`);
       if (!fileRes.body) throw new Error("Empty Google Drive download stream");
       return {
         stream: Readable.fromWeb(fileRes.body as any),
@@ -129,8 +131,9 @@ export function createGoogleDriveClient(config: GoogleDriveConfig): DriveClient 
     },
 
     async deleteFile(driveFileId: string) {
+      const encodedId = encodeURIComponent(driveFileId);
       const token = await getAccessToken();
-      const res = await fetch(`${DRIVE_API}/files/${driveFileId}`, {
+      const res = await fetch(`${DRIVE_API}/files/${encodedId}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
