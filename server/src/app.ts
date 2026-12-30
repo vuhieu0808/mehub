@@ -7,13 +7,16 @@ import { registerAuthRoutes } from "./modules/auth/routes.js";
 import { registerUserAdminRoutes } from "./modules/users/routes.js";
 import { registerNoteRoutes } from "./modules/notes/routes.js";
 import { registerLinkRoutes } from "./modules/links/routes.js";
+import type { DriveClient } from "./modules/drive/types.js";
+import { registerFileRoutes } from "./modules/files/routes.js";
 
 export interface AppDeps {
   db: DbClient;
   env: Env;
+  drive?: DriveClient;
 }
 
-export async function buildApp({ db, env }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ db, env, drive }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
 
   await app.register(cors, {
@@ -29,6 +32,9 @@ export async function buildApp({ db, env }: AppDeps): Promise<FastifyInstance> {
   registerUserAdminRoutes(app, db, requireAdmin);
   registerNoteRoutes(app, db, requireAuth);
   registerLinkRoutes(app, db, requireAuth);
+  if (drive) {
+    registerFileRoutes(app, db, env, drive, requireAuth);
+  }
 
   return app;
 }
