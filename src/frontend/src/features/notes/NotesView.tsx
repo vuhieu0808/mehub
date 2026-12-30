@@ -275,14 +275,14 @@ export function NotesView() {
       {/* Toolbar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input
             type="search"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Tìm ghi chú theo tiêu đề hoặc nội dung…"
             aria-label="Tìm kiếm ghi chú"
-            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+            className="glass-control w-full rounded-full py-2.5 pr-9 pl-10 text-sm text-slate-900 placeholder:text-slate-500"
           />
           {searchInput && (
             <button
@@ -292,7 +292,7 @@ export function NotesView() {
                 setActiveQuery("");
               }}
               aria-label="Xóa từ khóa tìm kiếm"
-              className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1 text-slate-500 hover:bg-white/70 hover:text-slate-700"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -302,7 +302,7 @@ export function NotesView() {
         <button
           type="button"
           onClick={openCreateForm}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-700"
+          className="glass-btn-primary inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-4.5 py-2.5 text-sm font-semibold"
         >
           <Plus className="h-4 w-4" />
           <span>Ghi chú mới</span>
@@ -312,7 +312,7 @@ export function NotesView() {
       {/* Tag filter chips */}
       {availableTags.length > 0 && (
         <div className="flex flex-wrap items-center gap-2" aria-label="Lọc theo thẻ">
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-600">
             <Tag className="h-3.5 w-3.5" />
             Thẻ:
           </span>
@@ -321,8 +321,8 @@ export function NotesView() {
             onClick={() => setSelectedTag(null)}
             className={`rounded-full px-3 py-1 text-xs font-medium transition ${
               selectedTag === null
-                ? "bg-indigo-600 text-white"
-                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                ? "glass-btn-primary"
+                : "glass-control text-slate-700"
             }`}
           >
             Tất cả
@@ -336,8 +336,8 @@ export function NotesView() {
                 onClick={() => setSelectedTag(active ? null : tag)}
                 className={`rounded-full px-3 py-1 text-xs font-medium transition ${
                   active
-                    ? "bg-indigo-600 text-white"
-                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                    ? "glass-btn-primary"
+                    : "glass-control text-slate-700"
                 }`}
               >
                 #{tag}
@@ -351,7 +351,7 @@ export function NotesView() {
       {isFormOpen && (
         <form
           onSubmit={handleSubmit}
-          className="space-y-4 rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm"
+          className="glass-surface space-y-4 rounded-[28px] p-5 sm:p-6"
         >
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold text-slate-900">
@@ -362,7 +362,7 @@ export function NotesView() {
               onClick={closeForm}
               disabled={saving}
               aria-label="Đóng biểu mẫu"
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50"
+              className="rounded-full p-1.5 text-slate-500 hover:bg-white/70 hover:text-slate-700 disabled:opacity-50"
             >
               <X className="h-4 w-4" />
             </button>
@@ -384,7 +384,7 @@ export function NotesView() {
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ví dụ: Ý tưởng dự án tuần tới"
               disabled={saving}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none disabled:bg-slate-100"
+              className="glass-control w-full rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
             />
           </div>
 
@@ -402,7 +402,7 @@ export function NotesView() {
               onChange={(e) => setContent(e.target.value)}
               placeholder="Nhập nội dung ghi chú hoặc Markdown..."
               disabled={saving}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none disabled:bg-slate-100"
+              className="glass-control w-full rounded-2xl px-3.5 py-2.5 font-mono text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
             />
           </div>
 
@@ -421,17 +421,17 @@ export function NotesView() {
                 onChange={(e) => setTagsInput(e.target.value)}
                 placeholder="học tập, công việc, ý tưởng"
                 disabled={saving}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none disabled:bg-slate-100"
+                className="glass-control w-full rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
               />
             </div>
 
-            <label className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-700 select-none">
+            <label className="glass-control inline-flex cursor-pointer items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-sm font-medium text-slate-700 select-none">
               <input
                 type="checkbox"
                 checked={isPinned}
                 onChange={(e) => setIsPinned(e.target.checked)}
                 disabled={saving}
-                className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
               />
               <span>Ghim ghi chú lên đầu</span>
             </label>
@@ -440,7 +440,7 @@ export function NotesView() {
           {formError && (
             <div
               role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+              className="rounded-2xl border border-rose-200/80 bg-rose-50/85 px-4 py-2.5 text-sm text-rose-700 backdrop-blur-sm"
             >
               {formError}
             </div>
@@ -451,14 +451,14 @@ export function NotesView() {
               type="button"
               onClick={closeForm}
               disabled={saving}
-              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="glass-control rounded-full px-4.5 py-2 text-sm font-medium text-slate-700 disabled:opacity-50"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+              className="glass-btn-primary inline-flex items-center gap-2 rounded-full px-4.5 py-2 text-sm font-semibold disabled:opacity-60"
             >
               {saving && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>{editingId ? "Cập nhật" : "Lưu ghi chú"}</span>
@@ -470,14 +470,14 @@ export function NotesView() {
       {actionError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
+          className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200/80 bg-rose-50/85 px-4 py-2.5 text-sm text-rose-700 backdrop-blur-sm"
         >
           <span>{actionError}</span>
           <button
             type="button"
             onClick={() => setActionError(null)}
             aria-label="Đóng thông báo lỗi"
-            className="rounded-md p-1 hover:bg-red-100"
+            className="rounded-full p-1 hover:bg-rose-100/80"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -486,24 +486,24 @@ export function NotesView() {
 
       {/* Loading / Error / Empty / List states */}
       {loading ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white py-14">
-          <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
+        <div className="glass-surface flex flex-col items-center justify-center gap-3 rounded-[28px] py-14">
+          <Loader2 className="h-6 w-6 animate-spin text-sky-600" />
           <p className="text-sm text-slate-500">Đang tải danh sách ghi chú…</p>
         </div>
       ) : error ? (
-        <div className="rounded-2xl border border-red-200 bg-white p-6 text-center">
-          <p className="text-sm text-red-700">{error}</p>
+        <div className="glass-surface rounded-[28px] p-6 text-center">
+          <p className="text-sm text-rose-700">{error}</p>
           <button
             type="button"
             onClick={() => void fetchNotes(activeQuery)}
-            className="mt-3 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            className="glass-btn-primary mt-3 rounded-full px-4.5 py-2 text-sm font-semibold"
           >
             Thử lại
           </button>
         </div>
       ) : displayedNotes.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+        <div className="glass-surface rounded-[28px] p-10 text-center">
+          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-white/60 bg-sky-500/15 text-sky-700">
             <StickyNote className="h-5 w-5" />
           </div>
           {hasFilters ? (
@@ -517,7 +517,7 @@ export function NotesView() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="mt-4 rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="glass-control mt-4 rounded-full px-4.5 py-2 text-sm font-medium text-slate-700"
               >
                 Xóa bộ lọc
               </button>
@@ -533,7 +533,7 @@ export function NotesView() {
               <button
                 type="button"
                 onClick={openCreateForm}
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                className="glass-btn-primary mt-4 inline-flex items-center gap-2 rounded-full px-4.5 py-2 text-sm font-semibold"
               >
                 <Plus className="h-4 w-4" />
                 <span>Tạo ghi chú đầu tiên</span>
@@ -551,17 +551,17 @@ export function NotesView() {
             return (
               <article
                 key={note.id}
-                className={`rounded-2xl border bg-white p-5 transition ${
+                className={`glass-surface rounded-[24px] p-5 transition hover:bg-white/80 ${
                   note.isPinned
-                    ? "border-indigo-200 ring-1 ring-indigo-100"
-                    : "border-slate-200"
+                    ? "border-rose-300/75 ring-1 ring-rose-200/60"
+                    : ""
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       {note.isPinned && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-rose-200/70 bg-rose-500/15 px-2.5 py-0.5 text-xs font-medium text-rose-700">
                           <Pin className="h-3 w-3" />
                           Đã ghim
                         </span>
@@ -570,7 +570,7 @@ export function NotesView() {
                         {note.title}
                       </h3>
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-400">
+                    <p className="mt-0.5 text-xs text-slate-500">
                       Cập nhật: {formatDate(note.updatedAt)}
                     </p>
                   </div>
@@ -582,11 +582,11 @@ export function NotesView() {
                       disabled={isToggling || isDeleting}
                       title={note.isPinned ? "Bỏ ghim" : "Ghim ghi chú"}
                       aria-label={note.isPinned ? "Bỏ ghim ghi chú" : "Ghim ghi chú"}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                      className={`glass-control inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
                         note.isPinned
-                          ? "border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
-                          : "border-slate-200 text-slate-600 hover:bg-slate-100"
-                      } disabled:opacity-50`}
+                          ? "border-rose-200/80 bg-rose-500/15 text-rose-700 hover:bg-rose-500/20"
+                          : "text-slate-700"
+                      }`}
                     >
                       {isToggling ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -605,7 +605,7 @@ export function NotesView() {
                       onClick={() => openEditForm(note)}
                       disabled={isDeleting}
                       aria-label={`Sửa ghi chú ${note.title}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                      className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-50"
                     >
                       <Pencil className="h-3.5 w-3.5" />
                       <span className="hidden sm:inline">Sửa</span>
@@ -617,7 +617,7 @@ export function NotesView() {
                           type="button"
                           onClick={() => void handleDelete(note.id)}
                           disabled={isDeleting}
-                          className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
+                          className="glass-btn-coral inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-60"
                         >
                           {isDeleting && <Loader2 className="h-3 w-3 animate-spin" />}
                           <span>Xác nhận</span>
@@ -626,7 +626,7 @@ export function NotesView() {
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
                           disabled={isDeleting}
-                          className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                          className="glass-control rounded-full px-2.5 py-1.5 text-xs font-medium text-slate-700"
                         >
                           Hủy
                         </button>
@@ -637,7 +637,7 @@ export function NotesView() {
                         onClick={() => setConfirmDeleteId(note.id)}
                         disabled={isDeleting}
                         aria-label={`Xóa ghi chú ${note.title}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-red-600 hover:border-red-200 hover:bg-red-50 disabled:opacity-50"
+                        className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-rose-600 disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         <span className="hidden sm:inline">Xóa</span>
@@ -647,7 +647,7 @@ export function NotesView() {
                 </div>
 
                 {note.content && (
-                  <pre className="mt-3 max-h-56 overflow-y-auto rounded-xl bg-slate-50 p-3 font-sans text-sm whitespace-pre-wrap break-words text-slate-700">
+                  <pre className="mt-3 max-h-56 overflow-y-auto rounded-2xl border border-white/60 bg-white/45 p-3.5 font-sans text-sm whitespace-pre-wrap break-words text-slate-700">
                     {note.content}
                   </pre>
                 )}
@@ -663,8 +663,8 @@ export function NotesView() {
                         }
                         className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
                           selectedTag === tag
-                            ? "bg-indigo-600 text-white"
-                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                            ? "glass-btn-primary"
+                            : "glass-control text-slate-700"
                         }`}
                       >
                         #{tag}

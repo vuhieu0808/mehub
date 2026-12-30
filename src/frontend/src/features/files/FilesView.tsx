@@ -324,14 +324,14 @@ export function FilesView() {
       {/* Toolbar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input
             type="search"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Tìm tệp tin theo tên…"
             aria-label="Tìm kiếm tệp tin"
-            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+            className="glass-control w-full rounded-full py-2.5 pr-9 pl-10 text-sm text-slate-900 placeholder:text-slate-500"
           />
           {searchInput && (
             <button
@@ -341,7 +341,7 @@ export function FilesView() {
                 setActiveQuery("");
               }}
               aria-label="Xóa từ khóa tìm kiếm"
-              className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1 text-slate-500 hover:bg-white/70 hover:text-slate-700"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -361,7 +361,7 @@ export function FilesView() {
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={uploading}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:opacity-60"
+          className="glass-btn-primary inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-4.5 py-2.5 text-sm font-semibold disabled:opacity-60"
         >
           {uploading ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -376,7 +376,7 @@ export function FilesView() {
       {uploading && uploadFileName && (
         <div
           aria-live="polite"
-          className="rounded-2xl border border-indigo-200 bg-white p-4 shadow-sm"
+          className="glass-surface rounded-[24px] p-4"
         >
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -385,7 +385,7 @@ export function FilesView() {
               </p>
               <p className="mt-0.5 text-xs text-slate-500">{uploadStage}</p>
             </div>
-            <span className="shrink-0 text-sm font-semibold text-indigo-600">
+            <span className="shrink-0 text-sm font-semibold text-sky-700">
               {uploadProgress}%
             </span>
           </div>
@@ -394,10 +394,10 @@ export function FilesView() {
             aria-valuenow={uploadProgress}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100"
+            className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-900/10"
           >
             <div
-              className="h-full rounded-full bg-indigo-600 transition-all duration-150"
+              className="h-full rounded-full bg-gradient-to-r from-sky-400 to-sky-600 transition-all duration-150"
               style={{ width: `${uploadProgress}%` }}
             />
           </div>
@@ -407,14 +407,14 @@ export function FilesView() {
       {actionError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
+          className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200/80 bg-rose-50/85 px-4 py-2.5 text-sm text-rose-700 backdrop-blur-sm"
         >
           <span>{actionError}</span>
           <button
             type="button"
             onClick={() => setActionError(null)}
             aria-label="Đóng thông báo lỗi"
-            className="rounded-md p-1 hover:bg-red-100"
+            className="rounded-full p-1 hover:bg-rose-100/80"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -423,24 +423,24 @@ export function FilesView() {
 
       {/* Loading / Error / Empty / List states */}
       {loading ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white py-14">
-          <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
+        <div className="glass-surface flex flex-col items-center justify-center gap-3 rounded-[28px] py-14">
+          <Loader2 className="h-6 w-6 animate-spin text-sky-600" />
           <p className="text-sm text-slate-500">Đang tải danh sách tệp tin…</p>
         </div>
       ) : error ? (
-        <div className="rounded-2xl border border-red-200 bg-white p-6 text-center">
-          <p className="text-sm text-red-700">{error}</p>
+        <div className="glass-surface rounded-[28px] p-6 text-center">
+          <p className="text-sm text-rose-700">{error}</p>
           <button
             type="button"
             onClick={() => void fetchFiles(activeQuery)}
-            className="mt-3 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            className="glass-btn-primary mt-3 rounded-full px-4.5 py-2 text-sm font-semibold"
           >
             Thử lại
           </button>
         </div>
       ) : files.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+        <div className="glass-surface rounded-[28px] p-10 text-center">
+          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-white/60 bg-sky-500/15 text-sky-700">
             <FolderOpen className="h-5 w-5" />
           </div>
           {activeQuery ? (
@@ -457,7 +457,7 @@ export function FilesView() {
                   setSearchInput("");
                   setActiveQuery("");
                 }}
-                className="mt-4 rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="glass-control mt-4 rounded-full px-4.5 py-2 text-sm font-medium text-slate-700"
               >
                 Xóa tìm kiếm
               </button>
@@ -474,7 +474,7 @@ export function FilesView() {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+                className="glass-btn-primary mt-4 inline-flex items-center gap-2 rounded-full px-4.5 py-2 text-sm font-semibold disabled:opacity-60"
               >
                 <Upload className="h-4 w-4" />
                 <span>Tải tệp đầu tiên</span>
@@ -493,10 +493,10 @@ export function FilesView() {
             return (
               <article
                 key={file.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-slate-300"
+                className="glass-surface flex flex-wrap items-center justify-between gap-3 rounded-[24px] p-4 transition hover:bg-white/80"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white/60 bg-sky-500/15 text-sky-700">
                     <Icon className="h-5 w-5" />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -517,7 +517,7 @@ export function FilesView() {
                     onClick={() => void handleDownload(file)}
                     disabled={isDownloading || isDeleting}
                     aria-label={`Tải xuống ${file.name}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                    className="glass-control inline-flex items-center gap-1.5 rounded-full border-sky-200/80 bg-sky-50/75 px-3 py-1.5 text-xs font-medium text-sky-800 hover:bg-sky-100/90 disabled:opacity-50"
                   >
                     {isDownloading ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -535,7 +535,7 @@ export function FilesView() {
                         type="button"
                         onClick={() => void handleDelete(file.id)}
                         disabled={isDeleting}
-                        className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
+                        className="glass-btn-coral inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-60"
                       >
                         {isDeleting && <Loader2 className="h-3 w-3 animate-spin" />}
                         <span>Xác nhận</span>
@@ -544,7 +544,7 @@ export function FilesView() {
                         type="button"
                         onClick={() => setConfirmDeleteId(null)}
                         disabled={isDeleting}
-                        className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                        className="glass-control rounded-full px-2.5 py-1.5 text-xs font-medium text-slate-700"
                       >
                         Hủy
                       </button>
@@ -555,7 +555,7 @@ export function FilesView() {
                       onClick={() => setConfirmDeleteId(file.id)}
                       disabled={isDeleting || isDownloading}
                       aria-label={`Xóa tệp ${file.name}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-red-600 hover:border-red-200 hover:bg-red-50 disabled:opacity-50"
+                      className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-rose-600 disabled:opacity-50"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span className="hidden sm:inline">Xóa</span>
