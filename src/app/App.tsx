@@ -9,6 +9,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { LoginView } from "../features/auth/LoginView";
+import { LinksView } from "../features/links/LinksView";
+import { NotesView } from "../features/notes/NotesView";
 import { ApiError, apiFetch } from "../lib/api";
 import { clearTokens, loadTokens } from "../lib/storage";
 import type { User } from "../lib/types";
@@ -225,7 +227,13 @@ export function App() {
           <div className="mb-5">
             <h1 className="text-xl font-semibold text-slate-900">{currentTab.label}</h1>
           </div>
-          <PlaceholderTabView tab={currentTab} />
+          {activeTab === "notes" ? (
+            <NotesView />
+          ) : activeTab === "links" ? (
+            <LinksView />
+          ) : (
+            <PlaceholderTabView tab={currentTab} />
+          )}
         </div>
       </main>
 
