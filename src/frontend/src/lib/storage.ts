@@ -21,3 +21,24 @@ export function saveTokens(tokens: StoredTokens): void {
 export function clearTokens(): void {
   localStorage.removeItem(KEY);
 }
+
+const MOTION_KEY = "mehub_bg_motion";
+
+export function loadMotionPref(): boolean | null {
+  try {
+    const raw = localStorage.getItem(MOTION_KEY);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveMotionPref(enabled: boolean): void {
+  try {
+    localStorage.setItem(MOTION_KEY, String(enabled));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}

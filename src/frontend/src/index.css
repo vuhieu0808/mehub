@@ -1,1 +1,147 @@
 @import "tailwindcss";
+
+@theme {
+  --color-alpine-50: #f0f9ff;
+  --color-alpine-100: #e0f2fe;
+  --color-alpine-500: #0ea5e9;
+  --color-alpine-600: #0284c7;
+  --color-alpine-700: #0369a1;
+  --color-coral-500: #f43f5e;
+  --color-coral-600: #e11d48;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    color: #0f172a;
+    background: linear-gradient(180deg, #bae6fd 0%, #e0f2fe 50%, #d1fae5 100%);
+  }
+}
+
+@layer components {
+  .glass-chrome {
+    background: rgba(255, 255, 255, 0.42);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.72);
+    box-shadow:
+      0 16px 40px -12px rgba(15, 23, 42, 0.16),
+      0 2px 8px rgba(15, 23, 42, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.85),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.25);
+  }
+
+  .glass-surface {
+    background: rgba(255, 255, 255, 0.7);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    box-shadow:
+      0 10px 30px -12px rgba(15, 23, 42, 0.12),
+      0 1px 3px rgba(15, 23, 42, 0.05),
+      inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+
+  .glass-control {
+    background: rgba(255, 255, 255, 0.56);
+    backdrop-filter: blur(12px) saturate(140%);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.75);
+    box-shadow:
+      0 2px 8px -4px rgba(15, 23, 42, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease,
+      box-shadow 160ms ease,
+      transform 120ms ease;
+  }
+
+  .glass-control:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.78);
+  }
+
+  .glass-control:focus {
+    background: rgba(255, 255, 255, 0.88);
+    border-color: rgba(14, 165, 233, 0.65);
+    box-shadow:
+      0 0 0 3px rgba(14, 165, 233, 0.2),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    outline: none;
+  }
+
+  .glass-pill-active {
+    background: rgba(255, 255, 255, 0.88);
+    color: #0369a1;
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    box-shadow:
+      0 6px 16px -6px rgba(15, 23, 42, 0.16),
+      inset 0 1px 0 rgba(255, 255, 255, 1);
+  }
+
+  .glass-btn-primary {
+    background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    box-shadow:
+      0 8px 20px -8px rgba(2, 132, 199, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    transition:
+      transform 120ms ease,
+      box-shadow 160ms ease,
+      filter 160ms ease;
+  }
+
+  .glass-btn-primary:hover:not(:disabled) {
+    filter: brightness(1.04);
+    box-shadow:
+      0 10px 24px -8px rgba(2, 132, 199, 0.65),
+      inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  }
+
+  .glass-btn-primary:active:not(:disabled),
+  .glass-control:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .glass-btn-primary:focus-visible {
+    outline: none;
+    box-shadow:
+      0 0 0 3px rgba(14, 165, 233, 0.35),
+      0 8px 20px -8px rgba(2, 132, 199, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  }
+
+  .glass-btn-coral {
+    background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    box-shadow:
+      0 6px 16px -6px rgba(225, 29, 72, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    transition:
+      transform 120ms ease,
+      filter 160ms ease;
+  }
+
+  .glass-btn-coral:hover:not(:disabled) {
+    filter: brightness(1.05);
+  }
+
+  .glass-btn-coral:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-chrome,
+  .glass-surface,
+  .glass-control {
+    background: rgba(255, 255, 255, 0.92);
+  }
+}
