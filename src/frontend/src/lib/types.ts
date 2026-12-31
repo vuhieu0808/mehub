@@ -34,3 +34,23 @@ export interface LinkItem {
   createdAt: string;
   updatedAt: string;
 }
+
+export type PlanKind = "task" | "event";
+export type PlanPriority = 1 | 2 | 3 | 4;
+export type PlanStatus = "todo" | "in_progress" | "done";
+
+export interface PlanItem {
+  id: string;
+  kind: PlanKind;
+  title: string;
+  description: string | null;
+  priority: PlanPriority;
+  status: PlanStatus;
+  allDay: boolean;
+  startAt: string | null;
+  endAt: string | null;
+  dueAt: string | null;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}

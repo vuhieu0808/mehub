@@ -1,0 +1,270 @@
+import type { PlanItem } from "../../lib/types";
+
+export interface CalendarCell {
+  date: Date;
+  key: string;
+  inCurrentMonth: boolean;
+  isToday: boolean;
+}
+
+export interface TimelineGroup {
+  id: string;
+  label: string;
+  dateKey?: string;
+  tone: "overdue" | "today" | "default" | "unscheduled" | "past";
+  items: PlanItem[];
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+export function toLocalDateKey(date: Date): string {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+export function fromLocalDateKey(key: string): Date {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, 0, 0, 0, 0);
+}
+
+export function startOfLocalDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
+}
+
+export function endOfLocalDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
+}
+
+export function addDays(date: Date, days: number): Date {
+  const next = new Date(date.getTime());
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+export function buildMonthGrid(year: number, monthIndex: number, now = new Date()): CalendarCell[] {
+  const firstOfMonth = new Date(year, monthIndex, 1);
+  // Monday-first index (T2 = 0 ... CN = 6)
+  const mondayOffset = (firstOfMonth.getDay() + 6) % 7;
+  const gridStart = new Date(year, monthIndex, 1 - mondayOffset);
+  const todayKey = toLocalDateKey(now);
+
+  const cells: CalendarCell[] = [];
+  for (let i = 0; i < 42; i++) {
+    const date = addDays(gridStart, i);
+    const key = toLocalDateKey(date);
+    cells.push({
+      date,
+      key,
+      inCurrentMonth: date.getMonth() === monthIndex && date.getFullYear() === year,
+      isToday: key === todayKey,
+    });
+  }
+  return cells;
+}
+
+export function formatMonthTitle(year: number, monthIndex: number): string {
+  return `Tháng ${monthIndex + 1}, ${year}`;
+}
+
+export function formatDayHeading(date: Date): string {
+  const weekday = new Intl.DateTimeFormat("vi-VN", { weekday: "long" }).format(date);
+  const dayMonth = `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}`;
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${dayMonth}`;
+}
+
+export function formatShortTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+export function formatPlanWhen(plan: PlanItem): string {
+  if (plan.kind === "task") {
+    if (!plan.dueAt) return "Chưa xếp lịch";
+    const d = new Date(plan.dueAt);
+    if (Number.isNaN(d.getTime())) return "";
+    const datePart = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}`;
+    return plan.allDay ? `Cả ngày · ${datePart}` : `Hạn ${formatShortTime(plan.dueAt)} · ${datePart}`;
+  }
+  if (!plan.startAt) return "";
+  const start = new Date(plan.startAt);
+  const startDate = `${pad2(start.getDate())}/${pad2(start.getMonth() + 1)}`;
+  if (plan.allDay) {
+    if (plan.endAt) {
+      const end = new Date(plan.endAt);
+      const endDate = `${pad2(end.getDate())}/${pad2(end.getMonth() + 1)}`;
+      if (endDate !== startDate) return `Cả ngày · ${startDate} – ${endDate}`;
+    }
+    return `Cả ngày · ${startDate}`;
+  }
+  const startTime = formatShortTime(plan.startAt);
+  if (plan.endAt) {
+    const end = new Date(plan.endAt);
+    const endDate = `${pad2(end.getDate())}/${pad2(end.getMonth() + 1)}`;
+    const endTime = formatShortTime(plan.endAt);
+    if (endDate !== startDate) {
+      return `${startTime} ${startDate} – ${endTime} ${endDate}`;
+    }
+    return `${startTime} – ${endTime}`;
+  }
+  return startTime;
+}
+
+export function isPlanOverdue(plan: PlanItem, now = new Date()): boolean {
+  if (plan.kind !== "task" || plan.status === "done" || !plan.dueAt) return false;
+  const due = new Date(plan.dueAt);
+  if (Number.isNaN(due.getTime())) return false;
+  if (plan.allDay) {
+    return now.getTime() > endOfLocalDay(due).getTime();
+  }
+  return now.getTime() > due.getTime();
+}
+
+export function planOccursOnDateKey(plan: PlanItem, dateKey: string): boolean {
+  if (plan.kind === "task") {
+    if (!plan.dueAt) return false;
+    return toLocalDateKey(new Date(plan.dueAt)) === dateKey;
+  }
+  if (!plan.startAt) return false;
+  const startKey = toLocalDateKey(new Date(plan.startAt));
+  const endKey = plan.endAt ? toLocalDateKey(new Date(plan.endAt)) : startKey;
+  return dateKey >= startKey && dateKey <= endKey;
+}
+
+export function comparePlans(a: PlanItem, b: PlanItem): number {
+  const doneDiff = Number(a.status === "done") - Number(b.status === "done");
+  if (doneDiff !== 0) return doneDiff;
+  if (a.priority !== b.priority) return a.priority - b.priority;
+  const ta = a.kind === "task" ? a.dueAt : a.startAt;
+  const tb = b.kind === "task" ? b.dueAt : b.startAt;
+  if (ta && tb) return Date.parse(ta) - Date.parse(tb);
+  if (ta) return -1;
+  if (tb) return 1;
+  return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+}
+
+export function groupPlansForTimeline(plans: PlanItem[], now = new Date()): TimelineGroup[] {
+  const todayStart = startOfLocalDay(now);
+  const todayKey = toLocalDateKey(todayStart);
+  const tomorrowKey = toLocalDateKey(addDays(todayStart, 1));
+  const next7EndKey = toLocalDateKey(addDays(todayStart, 7));
+
+  const overdue: PlanItem[] = [];
+  const today: PlanItem[] = [];
+  const tomorrow: PlanItem[] = [];
+  const nextDaysMap = new Map<string, PlanItem[]>();
+  const later: PlanItem[] = [];
+  const unscheduled: PlanItem[] = [];
+  const past: PlanItem[] = [];
+
+  for (const plan of plans) {
+    if (plan.kind === "task" && !plan.dueAt) {
+      unscheduled.push(plan);
+      continue;
+    }
+    if (isPlanOverdue(plan, now)) {
+      overdue.push(plan);
+      continue;
+    }
+    const anchorIso = plan.kind === "task" ? plan.dueAt : plan.startAt;
+    if (!anchorIso) {
+      unscheduled.push(plan);
+      continue;
+    }
+    const anchorDate = new Date(anchorIso);
+    const key = toLocalDateKey(anchorDate);
+    if (key === todayKey) {
+      today.push(plan);
+    } else if (key === tomorrowKey) {
+      tomorrow.push(plan);
+    } else if (key > tomorrowKey && key <= next7EndKey) {
+      const bucket = nextDaysMap.get(key) ?? [];
+      bucket.push(plan);
+      nextDaysMap.set(key, bucket);
+    } else if (key > next7EndKey) {
+      later.push(plan);
+    } else {
+      past.push(plan);
+    }
+  }
+
+  const groups: TimelineGroup[] = [];
+  if (overdue.length > 0) {
+    groups.push({ id: "overdue", label: "Quá hạn", tone: "overdue", items: overdue.sort(comparePlans) });
+  }
+  groups.push({
+    id: "today",
+    label: `Hôm nay · ${formatDayHeading(todayStart)}`,
+    dateKey: todayKey,
+    tone: "today",
+    items: today.sort(comparePlans),
+  });
+  if (tomorrow.length > 0) {
+    groups.push({
+      id: "tomorrow",
+      label: `Ngày mai · ${formatDayHeading(addDays(todayStart, 1))}`,
+      dateKey: tomorrowKey,
+      tone: "default",
+      items: tomorrow.sort(comparePlans),
+    });
+  }
+  for (const key of Array.from(nextDaysMap.keys()).sort()) {
+    groups.push({
+      id: `day-${key}`,
+      label: formatDayHeading(fromLocalDateKey(key)),
+      dateKey: key,
+      tone: "default",
+      items: (nextDaysMap.get(key) ?? []).sort(comparePlans),
+    });
+  }
+  if (later.length > 0) {
+    groups.push({ id: "later", label: "Sau đó", tone: "default", items: later.sort(comparePlans) });
+  }
+  if (unscheduled.length > 0) {
+    groups.push({
+      id: "unscheduled",
+      label: "Chưa xếp lịch",
+      tone: "unscheduled",
+      items: unscheduled.sort(comparePlans),
+    });
+  }
+  if (past.length > 0) {
+    groups.push({
+      id: "past",
+      label: "Đã qua",
+      tone: "past",
+      items: past.sort(comparePlans),
+    });
+  }
+  return groups;
+}
+
+export function toDatetimeLocalValue(iso: string | null, defaultDateKey?: string): string {
+  const date = iso ? new Date(iso) : defaultDateKey ? fromLocalDateKey(defaultDateKey) : new Date();
+  if (Number.isNaN(date.getTime())) return "";
+  if (!iso) {
+    date.setHours(9, 0, 0, 0);
+  }
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+export function toDateOnlyValue(iso: string | null, defaultDateKey?: string): string {
+  if (iso) {
+    const d = new Date(iso);
+    if (!Number.isNaN(d.getTime())) return toLocalDateKey(d);
+  }
+  return defaultDateKey ?? toLocalDateKey(new Date());
+}
+
+export function fromDatetimeLocalValue(value: string): string | null {
+  if (!value.trim()) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString();
+}
+
+export function fromDateOnlyValue(value: string): string | null {
+  if (!value.trim()) return null;
+  const d = fromLocalDateKey(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString();
+}
