@@ -293,297 +293,306 @@ export function PlansView() {
   ];
 
   return (
-    <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-      {/* Left summary sidebar panel */}
-      <aside className="glass-surface w-full shrink-0 rounded-[26px] p-3.5 lg:sticky lg:top-8 lg:w-[252px]">
-        <div className="grid grid-cols-2 gap-1 rounded-full border border-white/60 bg-white/40 p-1">
-          <button
-            type="button"
-            onClick={() => setSidebarTab("backlog")}
-            className={`rounded-full py-1.5 text-xs font-semibold transition ${
-              sidebarTab === "backlog"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-700 hover:bg-white/40"
-            }`}
-          >
-            Kho công việc
-          </button>
-          <button
-            type="button"
-            onClick={() => setSidebarTab("reminder")}
-            className={`rounded-full py-1.5 text-xs font-semibold transition ${
-              sidebarTab === "reminder"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-700 hover:bg-white/40"
-            }`}
-          >
-            Reminder
-          </button>
-        </div>
+    <div className="flex flex-col gap-5 lg:h-[calc(100dvh-4rem)] lg:flex-row lg:items-stretch lg:overflow-hidden">
+      {/* Left column: aligned page heading + summary card */}
+      <div className="flex w-full shrink-0 flex-col gap-3.5 lg:w-[252px] lg:min-h-0">
+        <h1 className="shrink-0 text-2xl font-bold leading-8 tracking-tight text-slate-900">
+          Kế hoạch
+        </h1>
 
-        {sidebarTab === "reminder" ? (
-          <div className="mt-4 space-y-1">
-            {SUMMARY_ITEMS.map((item) => {
-              const active = focusBucket === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => handleBucketClick(item.key)}
-                  className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm transition ${
-                    active
-                      ? "glass-pill-active font-semibold"
-                      : "text-slate-800 hover:bg-white/45"
-                  }`}
-                >
-                  <span
-                    className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/70 ${item.dotClass}`}
-                  />
-                  <span className="font-semibold">{item.label}</span>
-                  <span className="text-xs font-medium text-slate-600">• {item.count}</span>
-                </button>
-              );
-            })}
+        <aside className="glass-surface flex flex-col rounded-[26px] p-3.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+          <div className="grid shrink-0 grid-cols-2 gap-1 rounded-full border border-white/60 bg-white/40 p-1">
+            <button
+              type="button"
+              onClick={() => setSidebarTab("backlog")}
+              className={`rounded-full py-1.5 text-xs font-semibold transition ${
+                sidebarTab === "backlog"
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "text-slate-700 hover:bg-white/40"
+              }`}
+            >
+              Kho công việc
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarTab("reminder")}
+              className={`rounded-full py-1.5 text-xs font-semibold transition ${
+                sidebarTab === "reminder"
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "text-slate-700 hover:bg-white/40"
+              }`}
+            >
+              Reminder
+            </button>
           </div>
-        ) : (
-          <div className="mt-3 space-y-2">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-semibold text-slate-700">
-                Chưa xếp lịch ({backlogPlans.length})
-              </span>
+
+          {sidebarTab === "reminder" ? (
+            <div className="mt-4 space-y-1">
+              {SUMMARY_ITEMS.map((item) => {
+                const active = focusBucket === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => handleBucketClick(item.key)}
+                    className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm transition ${
+                      active
+                        ? "glass-pill-active font-semibold"
+                        : "text-slate-800 hover:bg-white/45"
+                    }`}
+                  >
+                    <span
+                      className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/70 ${item.dotClass}`}
+                    />
+                    <span className="font-semibold">{item.label}</span>
+                    <span className="text-xs font-medium text-slate-600">• {item.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="mt-3 flex min-h-0 flex-1 flex-col gap-2">
+              <div className="flex shrink-0 items-center justify-between px-1">
+                <span className="text-xs font-semibold text-slate-700">
+                  Chưa xếp lịch ({backlogPlans.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openCreateModal()}
+                  className="inline-flex items-center gap-0.5 text-xs font-semibold text-sky-700 hover:underline"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Thêm</span>
+                </button>
+              </div>
+              {backlogPlans.length === 0 ? (
+                <p className="rounded-2xl border border-dashed border-white/60 bg-white/25 px-3 py-4 text-center text-xs text-slate-600">
+                  Chưa có công việc tồn đọng.
+                </p>
+              ) : (
+                <div className="space-y-2 overflow-y-auto pr-0.5">
+                  {backlogPlans.map((plan) => (
+                    <PlanCard
+                      key={plan.id}
+                      plan={plan}
+                      onToggleDone={(p) => void handleToggleDone(p)}
+                      onEdit={openEditModal}
+                      onDelete={(p) => void handleDelete(p)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {/* Right column: pinned month header + toolbar, scrollable inner calendar/timeline */}
+      <div className="flex min-w-0 flex-1 flex-col gap-3.5 lg:min-h-0">
+        <div className="shrink-0 space-y-3.5">
+          <h2 className="text-2xl font-bold leading-8 tracking-tight text-slate-900">
+            {formatMonthTitle(year, monthIndex)}
+          </h2>
+
+          {/* Toolbar row matching reference screenshot */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="glass-chrome inline-flex items-center gap-1 rounded-full p-1">
+              <button
+                type="button"
+                onClick={() => setMode("timeline")}
+                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                  mode === "timeline"
+                    ? "bg-slate-900 text-white shadow-sm"
+                    : "text-slate-700 hover:bg-white/40"
+                }`}
+              >
+                Dòng thời gian
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("month")}
+                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                  mode === "month"
+                    ? "bg-slate-900 text-white shadow-sm"
+                    : "text-slate-700 hover:bg-white/40"
+                }`}
+              >
+                Lịch tháng
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handlePrevMonth}
+                  aria-label="Tháng trước"
+                  className="glass-control flex h-8 w-8 items-center justify-center rounded-full text-slate-800"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <span className="glass-control inline-flex h-8 items-center rounded-full px-4 text-xs font-semibold text-slate-900">
+                  Tháng {monthIndex + 1}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleNextMonth}
+                  aria-label="Tháng sau"
+                  className="glass-control flex h-8 w-8 items-center justify-center rounded-full text-slate-800"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleJumpToday}
+                className="glass-control h-8 rounded-full px-3.5 text-xs font-semibold text-slate-800"
+              >
+                Hôm nay
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowFilters((prev) => !prev)}
+                aria-pressed={showFilters}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
+                  showFilters || hasSecondaryFilters
+                    ? "glass-pill-active"
+                    : "glass-control text-slate-800"
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Hiển thị</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => openCreateModal()}
-                className="inline-flex items-center gap-0.5 text-xs font-semibold text-sky-700 hover:underline"
+                className="glass-btn-primary inline-flex h-8 items-center gap-1 rounded-full px-3.5 text-xs font-semibold"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Thêm</span>
               </button>
             </div>
-            {backlogPlans.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-white/60 bg-white/25 px-3 py-4 text-center text-xs text-slate-600">
-                Chưa có công việc tồn đọng.
-              </p>
-            ) : (
-              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-0.5">
-                {backlogPlans.map((plan) => (
-                  <PlanCard
-                    key={plan.id}
-                    plan={plan}
-                    onToggleDone={(p) => void handleToggleDone(p)}
-                    onEdit={openEditModal}
-                    onDelete={(p) => void handleDelete(p)}
-                  />
-                ))}
+          </div>
+
+          {/* Collapsible search & filter bar */}
+          {(showFilters || hasSecondaryFilters) && (
+            <div className="glass-surface space-y-2.5 rounded-2xl p-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Tìm kế hoạch theo tiêu đề hoặc mô tả…"
+                  className="glass-control w-full rounded-full py-1.5 pr-9 pl-10 text-xs text-slate-900 placeholder:text-slate-500 outline-none"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery("")}
+                    aria-label="Xóa từ khóa"
+                    className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
-            )}
-          </div>
-        )}
-      </aside>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ["all", "Mọi loại"],
+                    ["task", "Công việc"],
+                    ["event", "Sự kiện"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setKindFilter(key)}
+                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                      kindFilter === key ? "glass-pill-active" : "glass-control text-slate-700"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {allTags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setTagFilter((prev) => (prev === tag ? null : tag))}
+                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                      tagFilter === tag ? "glass-pill-active" : "glass-control text-slate-700"
+                    }`}
+                  >
+                    #{tag}
+                  </button>
+                ))}
+                {(hasSecondaryFilters || focusBucket !== "all") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery("");
+                      setKindFilter("all");
+                      setTagFilter(null);
+                      setFocusBucket("all");
+                    }}
+                    className="ml-auto text-xs font-semibold text-sky-700 hover:underline"
+                  >
+                    Đặt lại
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
-      {/* Right main schedule area */}
-      <div className="min-w-0 flex-1 space-y-3.5">
-        <h2 className="text-2xl font-bold tracking-tight text-slate-900">
-          {formatMonthTitle(year, monthIndex)}
-        </h2>
-
-        {/* Toolbar row matching reference screenshot */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="glass-chrome inline-flex items-center gap-1 rounded-full p-1">
-            <button
-              type="button"
-              onClick={() => setMode("timeline")}
-              className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                mode === "timeline"
-                  ? "bg-slate-900 text-white shadow-sm"
-                  : "text-slate-700 hover:bg-white/40"
-              }`}
-            >
-              Dòng thời gian
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("month")}
-              className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                mode === "month"
-                  ? "bg-slate-900 text-white shadow-sm"
-                  : "text-slate-700 hover:bg-white/40"
-              }`}
-            >
-              Lịch tháng
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1">
+          {error && (
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-500/25 bg-rose-500/12 px-4 py-2.5 text-xs font-medium text-rose-700">
+              <span>{error}</span>
               <button
                 type="button"
-                onClick={handlePrevMonth}
-                aria-label="Tháng trước"
-                className="glass-control flex h-8 w-8 items-center justify-center rounded-full text-slate-800"
+                onClick={() => void loadPlans()}
+                className="rounded-full bg-white/70 px-3 py-1 text-xs font-semibold text-rose-700 hover:bg-white"
               >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="glass-control inline-flex h-8 items-center rounded-full px-4 text-xs font-semibold text-slate-900">
-                Tháng {monthIndex + 1}
-              </span>
-              <button
-                type="button"
-                onClick={handleNextMonth}
-                aria-label="Tháng sau"
-                className="glass-control flex h-8 w-8 items-center justify-center rounded-full text-slate-800"
-              >
-                <ChevronRight className="h-4 w-4" />
+                Thử lại
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={handleJumpToday}
-              className="glass-control h-8 rounded-full px-3.5 text-xs font-semibold text-slate-800"
-            >
-              Hôm nay
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowFilters((prev) => !prev)}
-              aria-pressed={showFilters}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
-                showFilters || hasSecondaryFilters
-                  ? "glass-pill-active"
-                  : "glass-control text-slate-800"
-              }`}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              <span>Hiển thị</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openCreateModal()}
-              className="glass-btn-primary inline-flex h-8 items-center gap-1 rounded-full px-3.5 text-xs font-semibold"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Thêm</span>
-            </button>
-          </div>
+          )}
         </div>
 
-        {/* Collapsible search & filter bar */}
-        {(showFilters || hasSecondaryFilters) && (
-          <div className="glass-surface space-y-2.5 rounded-2xl p-3">
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Tìm kế hoạch theo tiêu đề hoặc mô tả…"
-                className="glass-control w-full rounded-full py-1.5 pr-9 pl-10 text-xs text-slate-900 placeholder:text-slate-500 outline-none"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery("")}
-                  aria-label="Xóa từ khóa"
-                  className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500 hover:text-slate-800"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
+        {/* Scrollable inner calendar / timeline area */}
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          {!hasLoaded ? (
+            <div className="glass-surface flex items-center justify-center gap-2 rounded-[24px] py-16 text-sm text-slate-700">
+              <Loader2 className="h-5 w-5 animate-spin text-sky-600" />
+              <span>Đang tải kế hoạch…</span>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  ["all", "Mọi loại"],
-                  ["task", "Công việc"],
-                  ["event", "Sự kiện"],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setKindFilter(key)}
-                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                    kindFilter === key ? "glass-pill-active" : "glass-control text-slate-700"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-              {allTags.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => setTagFilter((prev) => (prev === tag ? null : tag))}
-                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                    tagFilter === tag ? "glass-pill-active" : "glass-control text-slate-700"
-                  }`}
-                >
-                  #{tag}
-                </button>
-              ))}
-              {(hasSecondaryFilters || focusBucket !== "all") && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery("");
-                    setKindFilter("all");
-                    setTagFilter(null);
-                    setFocusBucket("all");
-                  }}
-                  className="ml-auto text-xs font-semibold text-sky-700 hover:underline"
-                >
-                  Đặt lại
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {error && (
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-500/25 bg-rose-500/12 px-4 py-2.5 text-xs font-medium text-rose-700">
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={() => void loadPlans()}
-              className="rounded-full bg-white/70 px-3 py-1 text-xs font-semibold text-rose-700 hover:bg-white"
-            >
-              Thử lại
-            </button>
-          </div>
-        )}
-
-        {!hasLoaded ? (
-          <div className="glass-surface flex items-center justify-center gap-2 rounded-[24px] py-16 text-sm text-slate-700">
-            <Loader2 className="h-5 w-5 animate-spin text-sky-600" />
-            <span>Đang tải kế hoạch…</span>
-          </div>
-        ) : mode === "timeline" ? (
-          <PlansTimeline
-            year={year}
-            monthIndex={monthIndex}
-            plans={filteredPlans}
-            focusBucket={focusBucket}
-            onToggleDone={(p) => void handleToggleDone(p)}
-            onEdit={openEditModal}
-            onDelete={(p) => void handleDelete(p)}
-            onQuickAdd={openCreateModal}
-          />
-        ) : (
-          <PlansMonthGrid
-            year={year}
-            monthIndex={monthIndex}
-            selectedDateKey={selectedDateKey}
-            plans={filteredPlans}
-            onSelectDate={setSelectedDateKey}
-            onToggleDone={(p) => void handleToggleDone(p)}
-            onEdit={openEditModal}
-            onDelete={(p) => void handleDelete(p)}
-            onQuickAdd={openCreateModal}
-          />
-        )}
+          ) : mode === "timeline" ? (
+            <PlansTimeline
+              year={year}
+              monthIndex={monthIndex}
+              plans={filteredPlans}
+              focusBucket={focusBucket}
+              onToggleDone={(p) => void handleToggleDone(p)}
+              onEdit={openEditModal}
+              onDelete={(p) => void handleDelete(p)}
+              onQuickAdd={openCreateModal}
+            />
+          ) : (
+            <PlansMonthGrid
+              year={year}
+              monthIndex={monthIndex}
+              selectedDateKey={selectedDateKey}
+              plans={filteredPlans}
+              onSelectDate={setSelectedDateKey}
+              onEdit={openEditModal}
+              onQuickAdd={openCreateModal}
+            />
+          )}
+        </div>
       </div>
 
       <PlanModal
