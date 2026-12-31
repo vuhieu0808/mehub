@@ -100,20 +100,20 @@ export function PlansMonthGrid({
   }
 
   return (
-    <div>
-      {/* Weekday labels aligned above grid */}
-      <div className="mb-1.5 grid grid-cols-7 text-center text-xs font-semibold text-slate-800">
+    <div className="flex flex-col lg:h-full">
+      {/* Weekday labels with frosted glass blur bar matching other cards */}
+      <div className="glass-surface sticky top-0 z-10 mb-1.5 grid shrink-0 grid-cols-7 rounded-2xl py-1.5 text-center text-xs font-semibold text-slate-900">
         {WEEKDAYS_LONG.map((day, i) => (
-          <div key={day} className="py-1">
+          <div key={day} className="py-0.5">
             <span className="hidden md:inline">{day}</span>
             <span className="md:hidden">{WEEKDAYS_SHORT[i]}</span>
           </div>
         ))}
       </div>
 
-      {/* Continuous 6x7 calendar grid with hairline borders */}
-      <div className="glass-surface overflow-hidden rounded-[22px]">
-        <div className="grid grid-cols-7">
+      {/* Continuous 6x7 calendar grid sized to fit cleanly alongside sidebar */}
+      <div className="glass-surface flex-1 overflow-hidden rounded-[22px]">
+        <div className="grid h-full grid-cols-7 grid-rows-6">
           {cells.map((cell, idx) => {
             const items = plansByDay.get(cell.key) ?? [];
             const isSelected = cell.key === selectedDateKey;
@@ -135,7 +135,7 @@ export function PlansMonthGrid({
                   }
                 }}
                 aria-pressed={isSelected}
-                className={`group/cell flex min-h-[64px] cursor-pointer flex-col items-stretch p-1.5 text-left transition sm:min-h-[104px] sm:p-2 ${
+                className={`group/cell flex min-h-[60px] cursor-pointer flex-col items-stretch p-1.5 text-left transition sm:min-h-[82px] sm:p-2 lg:min-h-0 ${
                   !isFirstRow ? "border-t border-slate-900/10" : ""
                 } ${!isLastCol ? "border-r border-slate-900/10" : ""} ${
                   isSelected

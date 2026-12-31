@@ -152,6 +152,7 @@ export function PlansSidebar({
 
   const today = new Date();
   const todayKey = toLocalDateKey(today);
+  const yesterdayKey = toLocalDateKey(addDays(today, -1));
   const tomorrowKey = toLocalDateKey(addDays(today, 1));
 
   // Unscheduled tasks matched into ordered `groups`
@@ -700,7 +701,7 @@ export function PlansSidebar({
           </div>
         ) : (
           <div className="mt-4 space-y-2.5">
-            {renderReminderSection("overdue", "Quá hạn", "bg-rose-400", buckets.overdue)}
+            {renderReminderSection("overdue", "Quá hạn", "bg-rose-400", buckets.overdue, yesterdayKey)}
             {renderReminderSection("today", "Hôm nay", "bg-sky-600", buckets.today, todayKey)}
             {renderReminderSection("important", "Quan trọng", "bg-amber-400", buckets.important)}
             {renderReminderSection("upcoming", "Sắp tới", "bg-emerald-500", buckets.upcoming, tomorrowKey)}
