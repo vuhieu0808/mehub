@@ -295,7 +295,7 @@ export function App() {
         <main className="min-w-0 flex-1 px-4 pt-5 pb-28 md:px-8 md:py-8">
           <div
             key={activeTab}
-            className={`mx-auto ${animateTab ? "animate-rise-in" : ""} ${
+            className={`mx-auto ${animateTab ? "tab-enter" : ""} ${
               activeTab === "plans" ? "max-w-6xl" : "max-w-4xl"
             }`}
           >

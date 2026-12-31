@@ -665,7 +665,7 @@ export function PlansView() {
               <span>Đang tải kế hoạch…</span>
             </div>
           ) : mode === "timeline" ? (
-            <div key="mode-timeline" className={animateMode ? "animate-rise-in" : undefined}>
+            <div key="mode-timeline" className={animateMode ? "tab-enter" : undefined}>
               <PlansTimeline
                 year={year}
                 monthIndex={monthIndex}
@@ -682,7 +682,7 @@ export function PlansView() {
           ) : (
             <div
               key="mode-month"
-              className={`${animateMode ? "animate-rise-in " : ""}lg:h-full`}
+              className={`${animateMode ? "tab-enter " : ""}lg:h-full`}
             >
               <PlansMonthGrid
                 year={year}
