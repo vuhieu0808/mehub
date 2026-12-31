@@ -84,7 +84,9 @@ export function PlanModal({
           ? initialPlan.allDay
             ? toDateOnlyValue(initialPlan.startAt, defaultDateKey)
             : toDatetimeLocalValue(initialPlan.startAt, defaultDateKey)
-          : toDatetimeLocalValue(null, defaultDateKey)
+          : initialPlan.allDay
+            ? toDateOnlyValue(null, defaultDateKey)
+            : toDatetimeLocalValue(null, defaultDateKey)
       );
       setEndInput(
         initialPlan.endAt
@@ -136,6 +138,7 @@ export function PlanModal({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (saving) return;
     setLocalError(null);
     if (!title.trim()) {
       setLocalError("Vui lòng nhập tiêu đề kế hoạch.");

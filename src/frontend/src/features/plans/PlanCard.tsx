@@ -56,8 +56,8 @@ export function PlanCard({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <h3
-            className={`text-sm font-semibold text-slate-900 ${
-              isDone ? "line-through text-slate-600" : ""
+            className={`text-sm font-semibold ${
+              isDone ? "line-through text-slate-600" : "text-slate-900"
             }`}
           >
             {plan.title}
@@ -106,7 +106,7 @@ export function PlanCard({
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1 opacity-85 transition md:opacity-0 md:group-hover:opacity-100">
+      <div className="flex shrink-0 items-center gap-1 opacity-85 transition md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
         <button
           type="button"
           onClick={() => onEdit(plan)}
