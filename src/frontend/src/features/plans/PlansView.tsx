@@ -1,20 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarDays, ListTodo, Loader2, Plus, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Loader2,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import { ApiError, apiFetch } from "../../lib/api";
 import type { PlanItem, PlanKind } from "../../lib/types";
 import {
   buildMonthGrid,
   comparePlans,
-  endOfLocalDay,
-  startOfLocalDay,
+  formatMonthTitle,
+  isPlanOverdue,
+  planOccursOnDateKey,
   toLocalDateKey,
 } from "./dateUtils";
+import { PlanCard } from "./PlanCard";
 import { PlanModal, type PlanFormPayload } from "./PlanModal";
 import { PlansMonthGrid } from "./PlansMonthGrid";
 import { PlansTimeline } from "./PlansTimeline";
 
 type ViewMode = "timeline" | "month";
-type QuickFilter = "all" | "active" | "high" | "done";
+type SidebarTab = "backlog" | "reminder";
+type FocusBucket = "all" | "overdue" | "today" | "high" | "upcoming" | "done";
 
 function mapPlanError(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
@@ -41,18 +52,19 @@ function pickDateForMonth(nextYear: number, nextMonth: number, currentSelected: 
 export function PlansView() {
   const now = new Date();
   const [mode, setMode] = useState<ViewMode>("timeline");
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("reminder");
+  const [focusBucket, setFocusBucket] = useState<FocusBucket>("all");
+  const [showFilters, setShowFilters] = useState(false);
+
   const [year, setYear] = useState(now.getFullYear());
   const [monthIndex, setMonthIndex] = useState(now.getMonth());
   const [selectedDateKey, setSelectedDateKey] = useState(() => toLocalDateKey(now));
 
-  const [plans, setPlans] = useState<PlanItem[]>([]);
-  const [knownTags, setKnownTags] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [allPlans, setAllPlans] = useState<PlanItem[]>([]);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [query, setQuery] = useState("");
-  const [activeQuery, setActiveQuery] = useState("");
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const [kindFilter, setKindFilter] = useState<PlanKind | "all">("all");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
 
@@ -62,60 +74,32 @@ export function PlansView() {
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setActiveQuery("");
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setActiveQuery(trimmed);
-    }, 200);
-    return () => window.clearTimeout(timer);
-  }, [query]);
-
   const activeFetchRef = useRef<AbortController | null>(null);
 
+  // Fetch all plans once (including overdue & unscheduled) so switching
+  // between Timeline / Month / Months / Filters is instant with zero flicker.
   const loadPlans = useCallback(async () => {
     activeFetchRef.current?.abort();
     const controller = new AbortController();
     activeFetchRef.current = controller;
-
-    setLoading(true);
     setError(null);
-    try {
-      const params = new URLSearchParams();
-      if (mode === "timeline") {
-        params.set("includeOverdue", "true");
-        params.set("includeUnscheduled", "true");
-      } else {
-        const cells = buildMonthGrid(year, monthIndex);
-        params.set("from", startOfLocalDay(cells[0].date).toISOString());
-        params.set("to", endOfLocalDay(cells[cells.length - 1].date).toISOString());
-      }
-      if (kindFilter !== "all") params.set("kind", kindFilter);
-      if (quickFilter === "active") params.set("status", "active");
-      if (quickFilter === "done") params.set("status", "done");
-      if (quickFilter === "high") params.set("priority", "1,2");
-      if (tagFilter) params.set("tag", tagFilter);
-      if (activeQuery) params.set("q", activeQuery);
 
-      const data = await apiFetch<{ plans: PlanItem[] }>(`/api/plans?${params.toString()}`, {
-        signal: controller.signal,
-      });
+    try {
+      const data = await apiFetch<{ plans: PlanItem[] }>(
+        "/api/plans?includeOverdue=true&includeUnscheduled=true",
+        { signal: controller.signal }
+      );
       if (controller.signal.aborted) return;
-      setPlans(data.plans);
+      setAllPlans(data.plans);
+      setHasLoaded(true);
     } catch (err) {
       if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
         return;
       }
       setError(mapPlanError(err, "Không thể tải danh sách kế hoạch."));
-    } finally {
-      if (!controller.signal.aborted && activeFetchRef.current === controller) {
-        setLoading(false);
-      }
+      setHasLoaded(true);
     }
-  }, [mode, year, monthIndex, kindFilter, quickFilter, tagFilter, activeQuery]);
+  }, []);
 
   useEffect(() => {
     void loadPlans();
@@ -124,23 +108,68 @@ export function PlansView() {
     };
   }, [loadPlans]);
 
-  // Keep union of all tags seen in this session so picking a tag filter does not hide other tags
-  useEffect(() => {
-    if (plans.length === 0) return;
-    setKnownTags((prev) => {
-      const set = new Set(prev);
-      let changed = false;
-      for (const p of plans) {
-        for (const t of p.tags) {
-          if (!set.has(t)) {
-            set.add(t);
-            changed = true;
-          }
-        }
+  const allTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of allPlans) {
+      for (const t of p.tags) set.add(t);
+    }
+    return Array.from(set).sort();
+  }, [allPlans]);
+
+  const counts = useMemo(() => {
+    const currentNow = new Date();
+    const todayKey = toLocalDateKey(currentNow);
+    let overdue = 0;
+    let today = 0;
+    let high = 0;
+    let upcoming = 0;
+    let done = 0;
+
+    for (const p of allPlans) {
+      if (p.status === "done") {
+        done++;
+        continue;
       }
-      return changed ? Array.from(set).sort() : prev;
-    });
-  }, [plans]);
+      if (isPlanOverdue(p, currentNow)) overdue++;
+      if (planOccursOnDateKey(p, todayKey)) today++;
+      if (p.priority === 1 || p.priority === 2) high++;
+      const anchor = p.kind === "task" ? p.dueAt : p.startAt;
+      if (anchor && toLocalDateKey(new Date(anchor)) > todayKey) upcoming++;
+    }
+    return { overdue, today, high, upcoming, done };
+  }, [allPlans]);
+
+  const backlogPlans = useMemo(
+    () => allPlans.filter((p) => p.kind === "task" && !p.dueAt).sort(comparePlans),
+    [allPlans]
+  );
+
+  const filteredPlans = useMemo(() => {
+    const currentNow = new Date();
+    const todayKey = toLocalDateKey(currentNow);
+    const q = query.trim().toLowerCase();
+
+    return allPlans
+      .filter((p) => {
+        if (kindFilter !== "all" && p.kind !== kindFilter) return false;
+        if (tagFilter && !p.tags.includes(tagFilter)) return false;
+        if (q) {
+          const hay = `${p.title} ${p.description ?? ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        if (focusBucket === "overdue") return isPlanOverdue(p, currentNow);
+        if (focusBucket === "today") return planOccursOnDateKey(p, todayKey);
+        if (focusBucket === "high") return p.status !== "done" && (p.priority === 1 || p.priority === 2);
+        if (focusBucket === "upcoming") {
+          if (p.status === "done") return false;
+          const anchor = p.kind === "task" ? p.dueAt : p.startAt;
+          return Boolean(anchor && toLocalDateKey(new Date(anchor)) > todayKey);
+        }
+        if (focusBucket === "done") return p.status === "done";
+        return true;
+      })
+      .sort(comparePlans);
+  }, [allPlans, kindFilter, tagFilter, query, focusBucket]);
 
   function openCreateModal(dateKey?: string) {
     setEditingPlan(null);
@@ -161,15 +190,19 @@ export function PlansView() {
     setModalError(null);
     try {
       if (editingPlan) {
-        await apiFetch<{ plan: PlanItem }>(`/api/plans/${editingPlan.id}`, {
+        const res = await apiFetch<{ plan: PlanItem }>(`/api/plans/${editingPlan.id}`, {
           method: "PATCH",
           body: JSON.stringify(payload),
         });
+        setAllPlans((prev) =>
+          prev.map((p) => (p.id === res.plan.id ? res.plan : p)).sort(comparePlans)
+        );
       } else {
-        await apiFetch<{ plan: PlanItem }>("/api/plans", {
+        const res = await apiFetch<{ plan: PlanItem }>("/api/plans", {
           method: "POST",
           body: JSON.stringify(payload),
         });
+        setAllPlans((prev) => [res.plan, ...prev].sort(comparePlans));
       }
     } catch (err) {
       setModalError(mapPlanError(err, "Không thể lưu kế hoạch."));
@@ -178,53 +211,35 @@ export function PlansView() {
     }
     setModalOpen(false);
     setSaving(false);
-    void loadPlans();
   }
 
   async function handleToggleDone(plan: PlanItem) {
     const nextStatus = plan.status === "done" ? "todo" : "done";
-    const removedByFilter =
-      (quickFilter === "active" && nextStatus === "done") ||
-      (quickFilter === "done" && nextStatus === "todo");
-
-    setPlans((prev) =>
-      removedByFilter
-        ? prev.filter((p) => p.id !== plan.id)
-        : prev.map((p) => (p.id === plan.id ? { ...p, status: nextStatus } : p))
+    setAllPlans((prev) =>
+      prev.map((p) => (p.id === plan.id ? { ...p, status: nextStatus } : p))
     );
     try {
       const res = await apiFetch<{ plan: PlanItem }>(`/api/plans/${plan.id}`, {
         method: "PATCH",
         body: JSON.stringify({ status: nextStatus }),
       });
-      setPlans((prev) => {
-        const stillMatches =
-          (quickFilter !== "active" || res.plan.status !== "done") &&
-          (quickFilter !== "done" || res.plan.status === "done");
-        if (!stillMatches) {
-          return prev.filter((p) => p.id !== res.plan.id);
-        }
-        return prev.some((p) => p.id === res.plan.id)
-          ? prev.map((p) => (p.id === res.plan.id ? res.plan : p)).sort(comparePlans)
-          : prev;
-      });
+      setAllPlans((prev) =>
+        prev.map((p) => (p.id === res.plan.id ? res.plan : p)).sort(comparePlans)
+      );
     } catch (err) {
-      setPlans((prev) => {
-        if (prev.some((p) => p.id === plan.id)) {
-          return prev.map((p) => (p.id === plan.id ? plan : p)).sort(comparePlans);
-        }
-        return removedByFilter ? [...prev, plan].sort(comparePlans) : prev;
-      });
+      setAllPlans((prev) =>
+        prev.map((p) => (p.id === plan.id ? plan : p)).sort(comparePlans)
+      );
       setError(mapPlanError(err, "Không thể cập nhật trạng thái."));
     }
   }
 
   async function handleDelete(plan: PlanItem) {
-    setPlans((prev) => prev.filter((p) => p.id !== plan.id));
+    setAllPlans((prev) => prev.filter((p) => p.id !== plan.id));
     try {
       await apiFetch<void>(`/api/plans/${plan.id}`, { method: "DELETE" });
     } catch (err) {
-      setPlans((prev) =>
+      setAllPlans((prev) =>
         prev.some((p) => p.id === plan.id) ? prev : [...prev, plan].sort(comparePlans)
       );
       setError(mapPlanError(err, "Không thể xóa kế hoạch."));
@@ -252,208 +267,324 @@ export function PlansView() {
     setYear(t.getFullYear());
     setMonthIndex(t.getMonth());
     setSelectedDateKey(toLocalDateKey(t));
+    setFocusBucket("all");
   }
 
-  function clearFilters() {
-    setQuery("");
-    setActiveQuery("");
-    setQuickFilter("all");
-    setKindFilter("all");
-    setTagFilter(null);
+  function handleBucketClick(bucket: Exclude<FocusBucket, "all">) {
+    setFocusBucket((prev) => (prev === bucket ? "all" : bucket));
+    if (mode === "month" && (bucket === "overdue" || bucket === "high" || bucket === "done" || bucket === "upcoming")) {
+      setMode("timeline");
+    }
   }
 
-  const hasFilters = Boolean(
-    activeQuery.trim() || quickFilter !== "all" || kindFilter !== "all" || tagFilter
-  );
+  const hasSecondaryFilters = Boolean(query.trim() || kindFilter !== "all" || tagFilter);
+
+  const SUMMARY_ITEMS: Array<{
+    key: Exclude<FocusBucket, "all">;
+    label: string;
+    count: number;
+    dotClass: string;
+  }> = [
+    { key: "overdue", label: "Quá hạn", count: counts.overdue, dotClass: "bg-rose-400" },
+    { key: "today", label: "Hôm nay", count: counts.today, dotClass: "bg-sky-600" },
+    { key: "high", label: "Quan trọng", count: counts.high, dotClass: "bg-amber-400" },
+    { key: "upcoming", label: "Sắp tới", count: counts.upcoming, dotClass: "bg-emerald-500" },
+    { key: "done", label: "Đã hoàn thành", count: counts.done, dotClass: "bg-slate-400" },
+  ];
 
   return (
-    <div className="space-y-4">
-      {/* Top toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="glass-chrome inline-flex items-center gap-1 rounded-full p-1">
+    <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+      {/* Left summary sidebar panel */}
+      <aside className="glass-surface w-full shrink-0 rounded-[26px] p-3.5 lg:sticky lg:top-8 lg:w-[252px]">
+        <div className="grid grid-cols-2 gap-1 rounded-full border border-white/60 bg-white/40 p-1">
           <button
             type="button"
-            onClick={() => setMode("timeline")}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-              mode === "timeline" ? "glass-pill-active" : "text-slate-700 hover:bg-white/40"
+            onClick={() => setSidebarTab("backlog")}
+            className={`rounded-full py-1.5 text-xs font-semibold transition ${
+              sidebarTab === "backlog"
+                ? "bg-slate-900 text-white shadow-sm"
+                : "text-slate-700 hover:bg-white/40"
             }`}
           >
-            <ListTodo className="h-3.5 w-3.5" />
-            <span>Dòng thời gian</span>
+            Kho công việc
           </button>
           <button
             type="button"
-            onClick={() => setMode("month")}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-              mode === "month" ? "glass-pill-active" : "text-slate-700 hover:bg-white/40"
+            onClick={() => setSidebarTab("reminder")}
+            className={`rounded-full py-1.5 text-xs font-semibold transition ${
+              sidebarTab === "reminder"
+                ? "bg-slate-900 text-white shadow-sm"
+                : "text-slate-700 hover:bg-white/40"
             }`}
           >
-            <CalendarDays className="h-3.5 w-3.5" />
-            <span>Lịch tháng</span>
+            Reminder
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => openCreateModal()}
-          className="glass-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Thêm</span>
-        </button>
-      </div>
+        {sidebarTab === "reminder" ? (
+          <div className="mt-4 space-y-1">
+            {SUMMARY_ITEMS.map((item) => {
+              const active = focusBucket === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => handleBucketClick(item.key)}
+                  className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm transition ${
+                    active
+                      ? "glass-pill-active font-semibold"
+                      : "text-slate-800 hover:bg-white/45"
+                  }`}
+                >
+                  <span
+                    className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/70 ${item.dotClass}`}
+                  />
+                  <span className="font-semibold">{item.label}</span>
+                  <span className="text-xs font-medium text-slate-600">• {item.count}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="mt-3 space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-semibold text-slate-700">
+                Chưa xếp lịch ({backlogPlans.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => openCreateModal()}
+                className="inline-flex items-center gap-0.5 text-xs font-semibold text-sky-700 hover:underline"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Thêm</span>
+              </button>
+            </div>
+            {backlogPlans.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-white/60 bg-white/25 px-3 py-4 text-center text-xs text-slate-600">
+                Chưa có công việc tồn đọng.
+              </p>
+            ) : (
+              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-0.5">
+                {backlogPlans.map((plan) => (
+                  <PlanCard
+                    key={plan.id}
+                    plan={plan}
+                    onToggleDone={(p) => void handleToggleDone(p)}
+                    onEdit={openEditModal}
+                    onDelete={(p) => void handleDelete(p)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </aside>
 
-      {/* Search & quick filter row */}
-      <div className="space-y-2">
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm kế hoạch theo tiêu đề hoặc mô tả…"
-            className="glass-control w-full rounded-full py-2 pr-9 pl-10 text-sm text-slate-900 placeholder:text-slate-500 outline-none"
+      {/* Right main schedule area */}
+      <div className="min-w-0 flex-1 space-y-3.5">
+        <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+          {formatMonthTitle(year, monthIndex)}
+        </h2>
+
+        {/* Toolbar row matching reference screenshot */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="glass-chrome inline-flex items-center gap-1 rounded-full p-1">
+            <button
+              type="button"
+              onClick={() => setMode("timeline")}
+              className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                mode === "timeline"
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "text-slate-700 hover:bg-white/40"
+              }`}
+            >
+              Dòng thời gian
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("month")}
+              className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                mode === "month"
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "text-slate-700 hover:bg-white/40"
+              }`}
+            >
+              Lịch tháng
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handlePrevMonth}
+                aria-label="Tháng trước"
+                className="glass-control flex h-8 w-8 items-center justify-center rounded-full text-slate-800"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="glass-control inline-flex h-8 items-center rounded-full px-4 text-xs font-semibold text-slate-900">
+                Tháng {monthIndex + 1}
+              </span>
+              <button
+                type="button"
+                onClick={handleNextMonth}
+                aria-label="Tháng sau"
+                className="glass-control flex h-8 w-8 items-center justify-center rounded-full text-slate-800"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleJumpToday}
+              className="glass-control h-8 rounded-full px-3.5 text-xs font-semibold text-slate-800"
+            >
+              Hôm nay
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowFilters((prev) => !prev)}
+              aria-pressed={showFilters}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
+                showFilters || hasSecondaryFilters
+                  ? "glass-pill-active"
+                  : "glass-control text-slate-800"
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>Hiển thị</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openCreateModal()}
+              className="glass-btn-primary inline-flex h-8 items-center gap-1 rounded-full px-3.5 text-xs font-semibold"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Thêm</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Collapsible search & filter bar */}
+        {(showFilters || hasSecondaryFilters) && (
+          <div className="glass-surface space-y-2.5 rounded-2xl p-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Tìm kế hoạch theo tiêu đề hoặc mô tả…"
+                className="glass-control w-full rounded-full py-1.5 pr-9 pl-10 text-xs text-slate-900 placeholder:text-slate-500 outline-none"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="Xóa từ khóa"
+                  className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ["all", "Mọi loại"],
+                  ["task", "Công việc"],
+                  ["event", "Sự kiện"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setKindFilter(key)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                    kindFilter === key ? "glass-pill-active" : "glass-control text-slate-700"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              {allTags.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setTagFilter((prev) => (prev === tag ? null : tag))}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                    tagFilter === tag ? "glass-pill-active" : "glass-control text-slate-700"
+                  }`}
+                >
+                  #{tag}
+                </button>
+              ))}
+              {(hasSecondaryFilters || focusBucket !== "all") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setKindFilter("all");
+                    setTagFilter(null);
+                    setFocusBucket("all");
+                  }}
+                  className="ml-auto text-xs font-semibold text-sky-700 hover:underline"
+                >
+                  Đặt lại
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-500/25 bg-rose-500/12 px-4 py-2.5 text-xs font-medium text-rose-700">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => void loadPlans()}
+              className="rounded-full bg-white/70 px-3 py-1 text-xs font-semibold text-rose-700 hover:bg-white"
+            >
+              Thử lại
+            </button>
+          </div>
+        )}
+
+        {!hasLoaded ? (
+          <div className="glass-surface flex items-center justify-center gap-2 rounded-[24px] py-16 text-sm text-slate-700">
+            <Loader2 className="h-5 w-5 animate-spin text-sky-600" />
+            <span>Đang tải kế hoạch…</span>
+          </div>
+        ) : mode === "timeline" ? (
+          <PlansTimeline
+            year={year}
+            monthIndex={monthIndex}
+            plans={filteredPlans}
+            focusBucket={focusBucket}
+            onToggleDone={(p) => void handleToggleDone(p)}
+            onEdit={openEditModal}
+            onDelete={(p) => void handleDelete(p)}
+            onQuickAdd={openCreateModal}
           />
-          {query && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuery("");
-                setActiveQuery("");
-              }}
-              aria-label="Xóa từ khóa"
-              className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500 hover:text-slate-800"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {(
-            [
-              ["all", "Tất cả"],
-              ["active", "Cần làm"],
-              ["high", "P1–P2"],
-              ["done", "Đã xong"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setQuickFilter(key)}
-              className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ${
-                quickFilter === key ? "glass-pill-active" : "glass-control text-slate-700"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-
-          <span className="mx-1 h-4 w-px shrink-0 bg-slate-400/30" />
-
-          {(
-            [
-              ["all", "Mọi loại"],
-              ["task", "Công việc"],
-              ["event", "Sự kiện"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setKindFilter(key)}
-              className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ${
-                kindFilter === key ? "glass-pill-active" : "glass-control text-slate-700"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-
-          {knownTags.map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() => setTagFilter((prev) => (prev === tag ? null : tag))}
-              className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ${
-                tagFilter === tag ? "glass-pill-active" : "glass-control text-slate-700"
-              }`}
-            >
-              #{tag}
-            </button>
-          ))}
-        </div>
+        ) : (
+          <PlansMonthGrid
+            year={year}
+            monthIndex={monthIndex}
+            selectedDateKey={selectedDateKey}
+            plans={filteredPlans}
+            onSelectDate={setSelectedDateKey}
+            onToggleDone={(p) => void handleToggleDone(p)}
+            onEdit={openEditModal}
+            onDelete={(p) => void handleDelete(p)}
+            onQuickAdd={openCreateModal}
+          />
+        )}
       </div>
-
-      {error && (
-        <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-500/25 bg-rose-500/12 px-4 py-2.5 text-xs font-medium text-rose-700">
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => void loadPlans()}
-            className="rounded-full bg-white/70 px-3 py-1 text-xs font-semibold text-rose-700 hover:bg-white"
-          >
-            Thử lại
-          </button>
-        </div>
-      )}
-
-      {loading ? (
-        <div className="glass-surface flex items-center justify-center gap-2 rounded-[28px] py-12 text-sm text-slate-700">
-          <Loader2 className="h-5 w-5 animate-spin text-sky-600" />
-          <span>Đang tải kế hoạch…</span>
-        </div>
-      ) : plans.length === 0 && hasFilters ? (
-        <div className="glass-surface flex flex-col items-center gap-3 rounded-[28px] py-12 text-center">
-          <p className="text-sm text-slate-700">Không có kế hoạch nào khớp bộ lọc hiện tại.</p>
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="glass-control rounded-full px-4 py-2 text-xs font-semibold text-slate-800"
-          >
-            Xóa bộ lọc
-          </button>
-        </div>
-      ) : mode === "timeline" && plans.length === 0 ? (
-        <div className="glass-surface flex flex-col items-center gap-3 rounded-[28px] px-4 py-12 text-center">
-          <p className="text-sm font-medium text-slate-800">Bạn chưa có kế hoạch nào.</p>
-          <p className="text-xs text-slate-600">
-            Tạo công việc hoặc sự kiện đầu tiên để bắt đầu theo dõi lịch trình.
-          </p>
-          <button
-            type="button"
-            onClick={() => openCreateModal()}
-            className="glass-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Thêm kế hoạch</span>
-          </button>
-        </div>
-      ) : mode === "timeline" ? (
-        <PlansTimeline
-          plans={plans}
-          onToggleDone={(p) => void handleToggleDone(p)}
-          onEdit={openEditModal}
-          onDelete={(p) => void handleDelete(p)}
-          onQuickAdd={openCreateModal}
-        />
-      ) : (
-        <PlansMonthGrid
-          year={year}
-          monthIndex={monthIndex}
-          selectedDateKey={selectedDateKey}
-          plans={plans}
-          onPrevMonth={handlePrevMonth}
-          onNextMonth={handleNextMonth}
-          onJumpToday={handleJumpToday}
-          onSelectDate={setSelectedDateKey}
-          onToggleDone={(p) => void handleToggleDone(p)}
-          onEdit={openEditModal}
-          onDelete={(p) => void handleDelete(p)}
-          onQuickAdd={openCreateModal}
-        />
-      )}
 
       <PlanModal
         open={modalOpen}

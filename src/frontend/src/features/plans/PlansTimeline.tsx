@@ -1,155 +1,206 @@
-import { useState } from "react";
-import { AlertCircle, ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { useMemo } from "react";
+import { AlertCircle, Plus } from "lucide-react";
 import type { PlanItem } from "../../lib/types";
-import { groupPlansForTimeline } from "./dateUtils";
+import {
+  comparePlans,
+  isPlanOverdue,
+  planOccursOnDateKey,
+  toLocalDateKey,
+} from "./dateUtils";
 import { PlanCard } from "./PlanCard";
 
 interface PlansTimelineProps {
+  year: number;
+  monthIndex: number;
   plans: PlanItem[];
+  focusBucket: "all" | "overdue" | "today" | "high" | "upcoming" | "done";
   onToggleDone: (plan: PlanItem) => void;
   onEdit: (plan: PlanItem) => void;
   onDelete: (plan: PlanItem) => void;
   onQuickAdd: (dateKey?: string) => void;
 }
 
+function getRelativeDayLabel(date: Date, todayKey: string, tomorrowKey: string): string {
+  const key = toLocalDateKey(date);
+  if (key === todayKey) return "Hôm Nay";
+  if (key === tomorrowKey) return "Ngày Mai";
+  const weekday = new Intl.DateTimeFormat("vi-VN", { weekday: "long" }).format(date);
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}`;
+}
+
 export function PlansTimeline({
+  year,
+  monthIndex,
   plans,
+  focusBucket,
   onToggleDone,
   onEdit,
   onDelete,
   onQuickAdd,
 }: PlansTimelineProps) {
-  const [unscheduledOpen, setUnscheduledOpen] = useState(true);
-  const [pastOpen, setPastOpen] = useState(false);
-  const groups = groupPlansForTimeline(plans);
+  const { overdueItems, dayRows } = useMemo(() => {
+    const now = new Date();
+    const todayKey = toLocalDateKey(now);
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const tomorrowKey = toLocalDateKey(tomorrow);
+
+    const overdue = plans.filter((p) => isPlanOverdue(p, now)).sort(comparePlans);
+
+    // If a specific sidebar filter is active (other than "all"), show only matching days or a focused list
+    const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+    const isCurrentMonth = now.getFullYear() === year && now.getMonth() === monthIndex;
+    const startDay = isCurrentMonth ? now.getDate() : 1;
+
+    const rows: Array<{
+      key: string;
+      dayNumber: number;
+      label: string;
+      monthYearLabel: string;
+      items: PlanItem[];
+    }> = [];
+
+    for (let d = startDay; d <= daysInMonth; d++) {
+      const date = new Date(year, monthIndex, d);
+      const key = toLocalDateKey(date);
+      const items = plans
+        .filter((p) => planOccursOnDateKey(p, key))
+        .filter((p) => !(focusBucket === "all" && isPlanOverdue(p, now)))
+        .sort(comparePlans);
+
+      rows.push({
+        key,
+        dayNumber: d,
+        label: getRelativeDayLabel(date, todayKey, tomorrowKey),
+        monthYearLabel: `tháng ${monthIndex + 1} · ${year}`,
+        items,
+      });
+    }
+
+    return { overdueItems: overdue, dayRows: rows };
+  }, [year, monthIndex, plans, focusBucket]);
+
+  // Focused flat view for sidebar quick buckets (overdue / high / done / upcoming)
+  if (focusBucket !== "all" && focusBucket !== "today") {
+    const headingMap = {
+      overdue: "Quá hạn",
+      high: "Quan trọng (P1–P2)",
+      upcoming: "Sắp tới",
+      done: "Đã hoàn thành",
+    };
+    return (
+      <div className="glass-surface overflow-hidden rounded-[24px]">
+        <div className="flex items-center justify-between border-b border-slate-900/10 px-5 py-3.5">
+          <h3 className="text-sm font-semibold text-slate-900">
+            {headingMap[focusBucket]} · {plans.length}
+          </h3>
+          <button
+            type="button"
+            onClick={() => onQuickAdd()}
+            className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-slate-700 hover:text-slate-900"
+          >
+            <Plus className="h-3 w-3" />
+            <span>Thêm</span>
+          </button>
+        </div>
+        <div className="p-4 sm:p-5">
+          {plans.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-500">Không có lời nhắc</p>
+          ) : (
+            <div className="space-y-2.5">
+              {plans.map((plan) => (
+                <PlanCard
+                  key={plan.id}
+                  plan={plan}
+                  onToggleDone={onToggleDone}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const visibleRows =
+    focusBucket === "today"
+      ? dayRows.filter((r) => r.key === toLocalDateKey(new Date()))
+      : dayRows;
 
   return (
-    <div className="space-y-4">
-      {groups.map((group) => {
-        const isToday = group.tone === "today";
-        const isOverdue = group.tone === "overdue";
-        const isUnscheduled = group.tone === "unscheduled";
-        const isPast = group.tone === "past";
-        const isCollapsible = isUnscheduled || isPast;
-        const isOpen = isUnscheduled ? unscheduledOpen : isPast ? pastOpen : true;
+    <div className="glass-surface overflow-hidden rounded-[24px]">
+      {focusBucket === "all" && overdueItems.length > 0 && (
+        <div className="flex flex-col gap-3 border-b border-rose-500/20 bg-rose-500/8 px-4 py-4 sm:flex-row sm:gap-6 sm:px-5">
+          <div className="flex shrink-0 flex-row items-center justify-between gap-2 sm:w-[118px] sm:flex-col sm:items-start">
+            <div className="flex items-center gap-1.5 text-sm font-semibold text-rose-700">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>Quá hạn</span>
+            </div>
+            <span className="text-3xl font-bold leading-none text-rose-700">
+              {overdueItems.length}
+            </span>
+          </div>
+          <div className="min-w-0 flex-1 space-y-2">
+            {overdueItems.map((plan) => (
+              <PlanCard
+                key={plan.id}
+                plan={plan}
+                onToggleDone={onToggleDone}
+                onEdit={onEdit}
+                onDelete={onDelete}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
-        const p1Count = group.items.filter((i) => i.priority === 1 && i.status !== "done").length;
-        const eventCount = group.items.filter((i) => i.kind === "event").length;
-        const taskItems = group.items.filter((i) => i.kind === "task");
-        const taskDone = taskItems.filter((i) => i.status === "done").length;
-
-        function handleToggleGroup() {
-          if (isUnscheduled) {
-            setUnscheduledOpen((prev) => !prev);
-          } else if (isPast) {
-            setPastOpen((prev) => !prev);
-          }
-        }
-
-        return (
-          <section
-            key={group.id}
-            className={`rounded-[24px] p-3.5 ${
-              isOverdue
-                ? "border border-rose-500/25 bg-rose-500/8"
-                : isPast
-                  ? "glass-surface bg-white/30"
-                  : "glass-surface"
-            }`}
+      <div className="divide-y divide-slate-900/10">
+        {visibleRows.map((row) => (
+          <div
+            key={row.key}
+            className="flex flex-col gap-3 px-4 py-5 sm:flex-row sm:items-start sm:gap-6 sm:px-5"
           >
-            <div
-              className={`flex flex-wrap items-center justify-between gap-2 ${
-                isOpen ? "mb-2.5" : ""
-              } ${isPast ? "opacity-85" : ""}`}
-            >
-              <div className="flex items-center gap-2">
-                {isCollapsible ? (
-                  <button
-                    type="button"
-                    onClick={handleToggleGroup}
-                    aria-expanded={isOpen}
-                    className={`inline-flex items-center gap-1 text-sm font-semibold ${
-                      isPast ? "text-slate-700" : "text-slate-900"
-                    }`}
-                  >
-                    {isOpen ? (
-                      <ChevronDown className="h-4 w-4 text-slate-600" />
-                    ) : (
-                      <ChevronRight className="h-4 w-4 text-slate-600" />
-                    )}
-                    <span>{group.label}</span>
-                  </button>
-                ) : (
-                  <h2
-                    className={`inline-flex items-center gap-1.5 text-sm font-semibold ${
-                      isOverdue ? "text-rose-700" : "text-slate-900"
-                    }`}
-                  >
-                    {isOverdue && <AlertCircle className="h-4 w-4" />}
-                    <span>{group.label}</span>
-                  </h2>
-                )}
-
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                    isPast
-                      ? "bg-white/45 text-slate-600"
-                      : "bg-white/55 text-slate-700"
-                  }`}
-                >
-                  {group.items.length}
-                </span>
+            {/* Left date rail */}
+            <div className="flex shrink-0 items-center justify-between sm:w-[118px] sm:flex-col sm:items-start sm:justify-start">
+              <div>
+                <p className="text-xs font-semibold text-slate-900">{row.label}</p>
+                <p className="mt-0.5 text-4xl font-bold leading-none tracking-tight text-slate-900">
+                  {row.dayNumber}
+                </p>
+                <p className="mt-1 text-[11px] text-slate-600">{row.monthYearLabel}</p>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
-                {isToday && (
-                  <>
-                    {p1Count > 0 && (
-                      <span className="rounded-full bg-rose-500/15 px-2 py-0.5 font-semibold text-rose-700">
-                        {p1Count} P1
-                      </span>
-                    )}
-                    {eventCount > 0 && <span>{eventCount} sự kiện</span>}
-                    {taskItems.length > 0 && (
-                      <span>
-                        {taskDone}/{taskItems.length} xong
-                      </span>
-                    )}
-                  </>
-                )}
-                {group.dateKey && (
-                  <button
-                    type="button"
-                    onClick={() => onQuickAdd(group.dateKey)}
-                    className="glass-control inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium text-slate-700 hover:text-sky-700"
-                  >
-                    <Plus className="h-3 w-3" />
-                    <span>Thêm</span>
-                  </button>
-                )}
-              </div>
+              <button
+                type="button"
+                onClick={() => onQuickAdd(row.key)}
+                className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium text-slate-800 sm:mt-2.5"
+              >
+                <Plus className="h-3 w-3" />
+                <span>Thêm</span>
+              </button>
             </div>
 
-            {!isOpen ? null : group.items.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-white/60 bg-white/25 px-3 py-4 text-center text-xs text-slate-600">
-                Hôm nay chưa có kế hoạch nào.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {group.items.map((plan) => (
-                  <PlanCard
-                    key={plan.id}
-                    plan={plan}
-                    onToggleDone={onToggleDone}
-                    onEdit={onEdit}
-                    onDelete={onDelete}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        );
-      })}
+            {/* Right items list */}
+            <div className="min-w-0 flex-1 sm:pt-1">
+              {row.items.length === 0 ? (
+                <p className="text-sm text-slate-500">Không có lời nhắc</p>
+              ) : (
+                <div className="space-y-2">
+                  {row.items.map((plan) => (
+                    <PlanCard
+                      key={plan.id}
+                      plan={plan}
+                      onToggleDone={onToggleDone}
+                      onEdit={onEdit}
+                      onDelete={onDelete}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

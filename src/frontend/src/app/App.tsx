@@ -286,7 +286,7 @@ export function App() {
 
         {/* Main content */}
         <main className="min-w-0 flex-1 px-4 pt-5 pb-28 md:px-8 md:py-8">
-          <div className="mx-auto max-w-4xl">
+          <div className={`mx-auto ${activeTab === "plans" ? "max-w-6xl" : "max-w-4xl"}`}>
             <div className="mb-5">
               <h1 className="text-xl font-semibold text-slate-900">{currentTab.label}</h1>
             </div>
