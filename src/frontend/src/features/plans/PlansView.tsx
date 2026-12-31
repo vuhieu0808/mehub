@@ -11,27 +11,35 @@ import {
 } from "./dateUtils";
 import { PlanModal, type PlanFormPayload } from "./PlanModal";
 import { PlansMonthGrid } from "./PlansMonthGrid";
-import { PlansSidebar, type SidebarTab } from "./PlansSidebar";
+import { PlansSidebar, type PlanGroup, type SidebarTab } from "./PlansSidebar";
 import { PlansTimeline } from "./PlansTimeline";
 
 type ViewMode = "timeline" | "month";
 
-const GROUPS_STORAGE_KEY = "mehub_plan_groups";
+const GROUPS_STORAGE_KEY = "mehub_plan_groups_v2";
+const DEFAULT_GROUPS: PlanGroup[] = [
+  { id: "default-todo", name: "Cần làm", color: "bg-sky-700" },
+];
 
-function loadSavedGroups(): string[] {
+function loadSavedGroups(): PlanGroup[] {
   try {
     const raw = localStorage.getItem(GROUPS_STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) return DEFAULT_GROUPS;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0)
-      : [];
+    if (!Array.isArray(parsed)) return DEFAULT_GROUPS;
+    return parsed.filter(
+      (g): g is PlanGroup =>
+        Boolean(g) &&
+        typeof g.id === "string" &&
+        typeof g.name === "string" &&
+        typeof g.color === "string"
+    );
   } catch {
-    return [];
+    return DEFAULT_GROUPS;
   }
 }
 
-function saveGroups(groups: string[]) {
+function saveGroups(groups: PlanGroup[]) {
   try {
     localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(groups));
   } catch {
@@ -67,7 +75,7 @@ export function PlansView() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("reminder");
   const [showFilters, setShowFilters] = useState(false);
 
-  const [savedGroups, setSavedGroups] = useState<string[]>(loadSavedGroups);
+  const [savedGroups, setSavedGroups] = useState<PlanGroup[]>(loadSavedGroups);
   const [modalDefaultGroup, setModalDefaultGroup] = useState<string | null>(null);
 
   const [year, setYear] = useState(now.getFullYear());
@@ -121,26 +129,68 @@ export function PlansView() {
   }, [loadPlans]);
 
   const allGroups = useMemo(() => {
-    const set = new Set<string>(savedGroups);
+    const set = new Set<string>(savedGroups.map((g) => g.name));
     for (const p of allPlans) {
       for (const t of p.tags) set.add(t);
     }
-    return Array.from(set).sort();
+    return Array.from(set);
   }, [allPlans, savedGroups]);
 
+  function updateGroups(next: PlanGroup[]) {
+    setSavedGroups(next);
+    saveGroups(next);
+  }
+
   function handleCreateGroup(name: string) {
-    if (!savedGroups.includes(name)) {
-      const next = [...savedGroups, name].sort();
-      setSavedGroups(next);
-      saveGroups(next);
+    if (savedGroups.some((g) => g.name === name)) return;
+    const newGroup: PlanGroup = {
+      id: `grp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      color: "bg-slate-400",
+    };
+    updateGroups([...savedGroups, newGroup]);
+  }
+
+  function handleRenameGroup(groupId: string, oldName: string, newName: string) {
+    const next = savedGroups.map((g) => (g.id === groupId ? { ...g, name: newName } : g));
+    updateGroups(next);
+    if (tagFilter === oldName) setTagFilter(newName);
+
+    // Sync plans carrying the old group name as first tag
+    const affected = allPlans.filter((p) => p.tags[0] === oldName);
+    if (affected.length > 0) {
+      setAllPlans((prev) =>
+        prev.map((p) =>
+          p.tags[0] === oldName ? { ...p, tags: [newName, ...p.tags.slice(1)] } : p
+        )
+      );
+      for (const plan of affected) {
+        const nextTags = [newName, ...plan.tags.slice(1)];
+        void apiFetch(`/api/plans/${plan.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ tags: nextTags }),
+        });
+      }
     }
   }
 
-  function handleRemoveGroup(name: string) {
-    const next = savedGroups.filter((g) => g !== name);
-    setSavedGroups(next);
-    saveGroups(next);
+  function handleDeleteGroup(groupId: string, name: string) {
+    updateGroups(savedGroups.filter((g) => g.id !== groupId));
     if (tagFilter === name) setTagFilter(null);
+  }
+
+  function handleChangeGroupColor(groupId: string, color: string) {
+    updateGroups(savedGroups.map((g) => (g.id === groupId ? { ...g, color } : g)));
+  }
+
+  function handleReorderGroups(fromId: string, toId: string) {
+    const fromIdx = savedGroups.findIndex((g) => g.id === fromId);
+    const toIdx = savedGroups.findIndex((g) => g.id === toId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+    const next = [...savedGroups];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    updateGroups(next);
   }
 
   const filteredPlans = useMemo(() => {
@@ -332,9 +382,12 @@ export function PlansView() {
           sidebarTab={sidebarTab}
           onChangeTab={setSidebarTab}
           allPlans={allPlans}
-          savedGroups={savedGroups}
+          groups={savedGroups}
           onCreateGroup={handleCreateGroup}
-          onRemoveGroup={handleRemoveGroup}
+          onRenameGroup={handleRenameGroup}
+          onDeleteGroup={handleDeleteGroup}
+          onChangeGroupColor={handleChangeGroupColor}
+          onReorderGroups={handleReorderGroups}
           onQuickAdd={openCreateModal}
           onEdit={openEditModal}
           onToggleDone={(p) => void handleToggleDone(p)}

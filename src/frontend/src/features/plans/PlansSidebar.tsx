@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  GripVertical,
   History,
   Plus,
   Star,
@@ -25,13 +26,33 @@ import { GlassDatePicker } from "./GlassPickers";
 
 export type SidebarTab = "backlog" | "reminder";
 
+export interface PlanGroup {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export const GROUP_COLORS = [
+  { key: "bg-sky-700", label: "Xanh dương" },
+  { key: "bg-indigo-500", label: "Chàm" },
+  { key: "bg-emerald-500", label: "Xanh lá" },
+  { key: "bg-amber-400", label: "Vàng" },
+  { key: "bg-orange-500", label: "Cam" },
+  { key: "bg-rose-400", label: "Đỏ hồng" },
+  { key: "bg-pink-400", label: "Hồng" },
+  { key: "bg-slate-400", label: "Xám" },
+] as const;
+
 interface PlansSidebarProps {
   sidebarTab: SidebarTab;
   onChangeTab: (tab: SidebarTab) => void;
   allPlans: PlanItem[];
-  savedGroups: string[];
+  groups: PlanGroup[];
   onCreateGroup: (name: string) => void;
-  onRemoveGroup: (name: string) => void;
+  onRenameGroup: (groupId: string, oldName: string, newName: string) => void;
+  onDeleteGroup: (groupId: string, name: string) => void;
+  onChangeGroupColor: (groupId: string, color: string) => void;
+  onReorderGroups: (fromId: string, toId: string) => void;
   onQuickAdd: (dateKey?: string, group?: string | null) => void;
   onEdit: (plan: PlanItem) => void;
   onToggleDone: (plan: PlanItem) => void;
@@ -48,6 +69,12 @@ interface MenuState {
   pickingDate: boolean;
 }
 
+interface ColorPopoverState {
+  groupId: string;
+  top: number;
+  left: number;
+}
+
 function formatShortVN(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -59,9 +86,12 @@ export function PlansSidebar({
   sidebarTab,
   onChangeTab,
   allPlans,
-  savedGroups,
+  groups,
   onCreateGroup,
-  onRemoveGroup,
+  onRenameGroup,
+  onDeleteGroup,
+  onChangeGroupColor,
+  onReorderGroups,
   onQuickAdd,
   onEdit,
   onToggleDone,
@@ -72,19 +102,27 @@ export function PlansSidebar({
   const [addingGroup, setAddingGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
   const [doneOpen, setDoneOpen] = useState(true);
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
-    __default__: true,
-  });
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [editingGroupName, setEditingGroupName] = useState("");
+  const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
+  const [dragOverGroupId, setDragOverGroupId] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [colorPopover, setColorPopover] = useState<ColorPopoverState | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const colorRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!menu) return;
+    if (!menu && !colorPopover) return;
     function handleOutside(e: MouseEvent) {
-      if (!menuRef.current?.contains(e.target as Node)) setMenu(null);
+      if (menu && !menuRef.current?.contains(e.target as Node)) setMenu(null);
+      if (colorPopover && !colorRef.current?.contains(e.target as Node)) setColorPopover(null);
     }
     function handleEsc(e: KeyboardEvent) {
-      if (e.key === "Escape") setMenu(null);
+      if (e.key === "Escape") {
+        setMenu(null);
+        setColorPopover(null);
+      }
     }
     document.addEventListener("mousedown", handleOutside);
     window.addEventListener("keydown", handleEsc);
@@ -92,53 +130,33 @@ export function PlansSidebar({
       document.removeEventListener("mousedown", handleOutside);
       window.removeEventListener("keydown", handleEsc);
     };
-  }, [menu]);
+  }, [menu, colorPopover]);
 
   const today = new Date();
   const todayKey = toLocalDateKey(today);
   const tomorrowKey = toLocalDateKey(addDays(today, 1));
 
-  // Unscheduled tasks grouped by first tag ("" -> "Cần làm")
+  // Unscheduled tasks matched into ordered `groups`
   const backlogGroups = useMemo(() => {
     const unscheduled = allPlans
       .filter((p) => p.kind === "task" && !p.dueAt && p.status !== "done")
       .sort(comparePlans);
 
-    const groupNames = new Set<string>(savedGroups);
-    for (const p of unscheduled) {
-      if (p.tags[0]) groupNames.add(p.tags[0]);
-    }
+    const groupNameSet = new Set(groups.map((g) => g.name));
+    const result = groups.map((g) => ({
+      ...g,
+      items: unscheduled.filter((p) => {
+        if (p.tags[0] === g.name) return true;
+        // Untagged backlog tasks appear in the first group if it exists
+        if (!p.tags[0] && g.id === groups[0]?.id && g.name === "Cần làm") return true;
+        if (!p.tags[0] && !groupNameSet.has("Cần làm") && g.id === groups[0]?.id) return true;
+        return false;
+      }),
+    }));
 
-    const result: Array<{
-      id: string;
-      label: string;
-      groupTag: string | null;
-      items: PlanItem[];
-      canDelete: boolean;
-    }> = [
-      {
-        id: "__default__",
-        label: "Cần làm",
-        groupTag: null,
-        items: unscheduled.filter((p) => !p.tags[0]),
-        canDelete: false,
-      },
-    ];
-
-    for (const name of Array.from(groupNames).sort()) {
-      const items = unscheduled.filter((p) => p.tags[0] === name);
-      result.push({
-        id: name,
-        label: name,
-        groupTag: name,
-        items,
-        canDelete: savedGroups.includes(name) && items.length === 0,
-      });
-    }
     return result;
-  }, [allPlans, savedGroups]);
+  }, [allPlans, groups]);
 
-  // Reminder buckets
   const buckets = useMemo(() => {
     const now = new Date();
     const keyToday = toLocalDateKey(now);
@@ -153,19 +171,11 @@ export function PlansSidebar({
         done.push(p);
         continue;
       }
-      if (isPlanOverdue(p, now)) {
-        overdue.push(p);
-      }
-      if (planOccursOnDateKey(p, keyToday)) {
-        todayItems.push(p);
-      }
-      if (p.priority === 1 || p.priority === 2) {
-        important.push(p);
-      }
+      if (isPlanOverdue(p, now)) overdue.push(p);
+      if (planOccursOnDateKey(p, keyToday)) todayItems.push(p);
+      if (p.priority === 1 || p.priority === 2) important.push(p);
       const anchor = p.kind === "task" ? p.dueAt : p.startAt;
-      if (anchor && toLocalDateKey(new Date(anchor)) > keyToday) {
-        upcoming.push(p);
-      }
+      if (anchor && toLocalDateKey(new Date(anchor)) > keyToday) upcoming.push(p);
     }
     return {
       overdue: overdue.sort(comparePlans),
@@ -190,7 +200,18 @@ export function PlansSidebar({
         ? rect.right + 12
         : Math.max(12, window.innerWidth - menuWidth - 12);
     const top = Math.min(rect.top, Math.max(12, window.innerHeight - estHeight - 16));
+    setColorPopover(null);
     setMenu({ plan, mode, top, left, pickingDate: false });
+  }
+
+  function openColorPicker(e: React.MouseEvent<HTMLButtonElement>, groupId: string) {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const popWidth = 176;
+    const left = Math.min(Math.max(12, rect.left), window.innerWidth - popWidth - 12);
+    const top = Math.min(rect.bottom + 8, window.innerHeight - 104);
+    setMenu(null);
+    setColorPopover((prev) => (prev?.groupId === groupId ? null : { groupId, top, left }));
   }
 
   function handleAddGroupSubmit(e: React.FormEvent) {
@@ -198,13 +219,21 @@ export function PlansSidebar({
     const name = newGroupName.trim();
     if (!name) return;
     onCreateGroup(name);
-    setExpandedGroups((prev) => ({ ...prev, [name]: true }));
     setNewGroupName("");
     setAddingGroup(false);
   }
 
-  function toggleGroup(id: string) {
-    setExpandedGroups((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
+  function startEditGroup(g: PlanGroup) {
+    setEditingGroupId(g.id);
+    setEditingGroupName(g.name);
+  }
+
+  function commitEditGroup(g: PlanGroup) {
+    const trimmed = editingGroupName.trim();
+    if (trimmed && trimmed !== g.name) {
+      onRenameGroup(g.id, g.name, trimmed);
+    }
+    setEditingGroupId(null);
   }
 
   function renderReminderSection(
@@ -322,7 +351,6 @@ export function PlansSidebar({
   return (
     <>
       <aside className="glass-surface flex flex-col rounded-[26px] p-3.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-        {/* Top pill switch */}
         <div className="grid shrink-0 grid-cols-2 gap-1 rounded-full border border-white/60 bg-white/40 p-1">
           <button
             type="button"
@@ -393,47 +421,127 @@ export function PlansSidebar({
             <div className="space-y-3">
               {backlogGroups.map((group) => {
                 const isOpen = expandedGroups[group.id] ?? true;
+                const isEditing = editingGroupId === group.id;
+                const isDragOver = dragOverGroupId === group.id && draggingGroupId !== group.id;
+
                 return (
-                  <div key={group.id} className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-1 px-1">
+                  <div
+                    key={group.id}
+                    draggable={!isEditing}
+                    onDragStart={(e) => {
+                      setDraggingGroupId(group.id);
+                      e.dataTransfer.effectAllowed = "move";
+                    }}
+                    onDragOver={(e) => {
+                      if (!draggingGroupId || draggingGroupId === group.id) return;
+                      e.preventDefault();
+                      setDragOverGroupId(group.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverGroupId === group.id) setDragOverGroupId(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (draggingGroupId && draggingGroupId !== group.id) {
+                        onReorderGroups(draggingGroupId, group.id);
+                      }
+                      setDraggingGroupId(null);
+                      setDragOverGroupId(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggingGroupId(null);
+                      setDragOverGroupId(null);
+                    }}
+                    className={`space-y-1.5 rounded-2xl transition ${
+                      isDragOver ? "ring-2 ring-sky-500/60" : ""
+                    } ${draggingGroupId === group.id ? "opacity-55" : ""}`}
+                  >
+                    <div className="group/grp flex items-center justify-between gap-1.5 px-1 py-0.5">
+                      {/* Clickable color dot */}
                       <button
                         type="button"
-                        onClick={() => toggleGroup(group.id)}
-                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                      >
-                        <span
-                          className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/70 ${
-                            group.id === "__default__" ? "bg-sky-700" : "bg-slate-400"
-                          }`}
-                        />
-                        <span className="truncate text-xs font-semibold text-slate-900">
-                          {group.label}
-                        </span>
-                        <span className="shrink-0 text-xs font-medium text-slate-600">
-                          • {group.items.length}
-                        </span>
-                      </button>
+                        onClick={(e) => openColorPicker(e, group.id)}
+                        title="Đổi màu nhóm"
+                        aria-label={`Đổi màu nhóm ${group.name}`}
+                        className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/80 transition hover:scale-125 ${group.color}`}
+                      />
 
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={() => onQuickAdd("", group.groupTag)}
-                          aria-label={`Thêm việc vào ${group.label}`}
-                          className="rounded-full p-1 text-slate-500 transition hover:bg-white/60 hover:text-slate-900"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                        {group.canDelete && (
+                      {isEditing ? (
+                        <div className="flex min-w-0 flex-1 items-center gap-1">
+                          <input
+                            type="text"
+                            value={editingGroupName}
+                            onChange={(e) => setEditingGroupName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                commitEditGroup(group);
+                              } else if (e.key === "Escape") {
+                                setEditingGroupId(null);
+                              }
+                            }}
+                            onBlur={() => commitEditGroup(group)}
+                            autoFocus
+                            className="min-w-0 flex-1 rounded-lg border border-white/70 bg-white/75 px-2 py-0.5 text-xs font-semibold text-slate-900 outline-none"
+                          />
                           <button
                             type="button"
-                            onClick={() => onRemoveGroup(group.label)}
-                            aria-label={`Xóa nhóm ${group.label}`}
-                            className="rounded-full p-1 text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-700"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              onDeleteGroup(group.id, group.name);
+                              setEditingGroupId(null);
+                            }}
+                            title={`Xóa nhóm ${group.name}`}
+                            aria-label={`Xóa nhóm ${group.name}`}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-rose-700 transition hover:bg-rose-500/25"
                           >
-                            <X className="h-3 w-3" />
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
-                        )}
-                      </div>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => startEditGroup(group)}
+                            title="Bấm để đổi tên hoặc xóa nhóm"
+                            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                          >
+                            <span className="truncate text-xs font-semibold text-slate-900 hover:text-sky-800">
+                              {group.name}
+                            </span>
+                            <span className="shrink-0 text-xs font-medium text-slate-600">
+                              • {group.items.length}
+                            </span>
+                          </button>
+
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            {/* Hidden until hover */}
+                            <button
+                              type="button"
+                              onClick={() => onQuickAdd("", group.name)}
+                              title={`Thêm việc vào ${group.name}`}
+                              aria-label={`Thêm việc vào ${group.name}`}
+                              className="rounded-full p-1 text-slate-700 opacity-0 transition group-hover/grp:opacity-100 hover:bg-white/70 hover:text-slate-900 focus:opacity-100"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+
+                            {/* Always-subtle drag handle */}
+                            <span
+                              title="Kéo để sắp xếp"
+                              onClick={() =>
+                                setExpandedGroups((prev) => ({
+                                  ...prev,
+                                  [group.id]: !(prev[group.id] ?? true),
+                                }))
+                              }
+                              className="cursor-grab rounded-full p-0.5 text-slate-500/75 transition hover:text-slate-900 active:cursor-grabbing"
+                            >
+                              <GripVertical className="h-3.5 w-3.5" />
+                            </span>
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     {isOpen && group.items.length > 0 && (
@@ -483,7 +591,35 @@ export function PlansSidebar({
         )}
       </aside>
 
-      {/* Fixed-position floating action menu (escapes sidebar overflow) */}
+      {/* Color picker popover */}
+      {colorPopover && (
+        <div
+          ref={colorRef}
+          style={{ top: colorPopover.top, left: colorPopover.left }}
+          className="glass-surface fixed z-50 w-[176px] rounded-2xl p-2.5 shadow-2xl"
+        >
+          <p className="mb-2 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
+            Chọn màu nhóm
+          </p>
+          <div className="grid grid-cols-4 gap-2">
+            {GROUP_COLORS.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                aria-label={c.label}
+                title={c.label}
+                onClick={() => {
+                  onChangeGroupColor(colorPopover.groupId, c.key);
+                  setColorPopover(null);
+                }}
+                className={`h-7 w-7 rounded-full ring-2 ring-white/80 transition hover:scale-110 ${c.key}`}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Fixed-position floating action menu */}
       {menu && (
         <div
           ref={menuRef}
