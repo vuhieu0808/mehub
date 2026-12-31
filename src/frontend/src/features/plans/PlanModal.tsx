@@ -225,7 +225,7 @@ export function PlanModal({
         role="dialog"
         aria-modal="true"
         aria-label={initialPlan ? "Chỉnh sửa kế hoạch" : "Thêm kế hoạch"}
-        className={`glass-surface max-h-[90dvh] w-full max-w-[540px] overflow-y-auto rounded-[28px] p-6 ${
+        className={`glass-popover max-h-[90dvh] w-full max-w-[540px] overflow-y-auto rounded-[28px] p-6 ${
           isExiting ? "animate-drop-out" : "animate-rise-in"
         }`}
       >

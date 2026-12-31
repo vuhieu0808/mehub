@@ -377,7 +377,7 @@ export function PlansSidebar({
               onClick={() => onQuickAdd(quickAddDateKey || undefined)}
               title={`Thêm vào ${label}`}
               aria-label={`Thêm vào ${label}`}
-              className="inline-flex max-w-0 shrink-0 translate-y-1 items-center gap-0.5 overflow-hidden whitespace-nowrap text-[11px] font-medium text-slate-600 opacity-0 transition-all duration-200 hover:text-slate-900 group-hover/rem:max-w-[68px] group-hover/rem:translate-y-0 group-hover/rem:opacity-100"
+              className="inline-flex shrink-0 translate-y-0.5 items-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-medium text-slate-600 opacity-0 transition-all duration-150 hover:bg-white/60 hover:text-slate-900 group-hover/rem:translate-y-0 group-hover/rem:opacity-100 focus:opacity-100"
             >
               <Plus className="h-3 w-3 shrink-0" />
               <span className="hidden sm:inline">Thêm</span>
@@ -647,13 +647,13 @@ export function PlansSidebar({
                             </button>
 
                             <div className="flex shrink-0 items-center gap-1">
-                              {/* Bottom-up hover "+ Thêm" right to the left of drag handle */}
+                              {/* Bottom-up hover "+ Thêm" right to the left of drag handle (no layout shift) */}
                               <button
                                 type="button"
                                 onClick={() => onQuickAdd("", group.name)}
                                 title={`Thêm task vào ${group.name}`}
                                 aria-label={`Thêm task vào ${group.name}`}
-                                className="inline-flex max-w-0 shrink-0 translate-y-1 items-center gap-0.5 overflow-hidden whitespace-nowrap text-[11px] font-medium text-slate-600 opacity-0 transition-all duration-200 hover:text-slate-900 group-hover/grp:max-w-[72px] group-hover/grp:translate-y-0 group-hover/grp:opacity-100 focus:max-w-[72px] focus:translate-y-0 focus:opacity-100"
+                                className="inline-flex shrink-0 translate-y-0.5 items-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-medium text-slate-600 opacity-0 transition-all duration-150 hover:bg-white/60 hover:text-slate-900 group-hover/grp:translate-y-0 group-hover/grp:opacity-100 focus:opacity-100"
                               >
                                 <Plus className="h-3 w-3 shrink-0" />
                                 <span className="hidden sm:inline">Thêm</span>
@@ -758,7 +758,7 @@ export function PlansSidebar({
         <div
           ref={colorRef}
           style={{ top: renderedColor.top, left: renderedColor.left }}
-          className={`glass-surface fixed z-50 w-[176px] rounded-2xl p-2.5 shadow-2xl ${
+          className={`glass-popover fixed z-50 w-[176px] rounded-2xl p-2.5 ${
             colorExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
           }`}
         >
@@ -788,7 +788,7 @@ export function PlansSidebar({
         <div
           ref={menuRef}
           style={{ top: renderedMenu.top, left: renderedMenu.left }}
-          className={`glass-surface fixed z-50 w-[236px] rounded-2xl p-1.5 shadow-2xl ${
+          className={`glass-popover fixed z-50 w-[236px] rounded-2xl p-1.5 ${
             menuExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
           }`}
         >

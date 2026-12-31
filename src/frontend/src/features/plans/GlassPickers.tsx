@@ -50,7 +50,7 @@ export function GlassSelect<T extends string>({
 
       <AnimatedPanel
         open={open}
-        className="glass-surface absolute right-0 left-0 z-50 mt-1.5 max-h-56 overflow-y-auto rounded-2xl p-1.5 shadow-xl"
+        className="glass-popover absolute right-0 left-0 z-50 mt-1.5 max-h-56 overflow-y-auto rounded-2xl p-1.5"
       >
         {options.map((opt) => {
           const active = opt.value === value;
@@ -245,7 +245,7 @@ export function GlassTimePicker({
 
       <AnimatedPanel
         open={open && !disabled}
-        className="glass-surface absolute right-0 z-50 mt-1.5 w-[184px] rounded-2xl p-2 shadow-xl"
+        className="glass-popover absolute right-0 z-50 mt-1.5 w-[184px] rounded-2xl p-2"
       >
         <div className="grid grid-cols-2 gap-1.5">
           <div className="max-h-44 overflow-y-auto pr-0.5">

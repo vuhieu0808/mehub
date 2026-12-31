@@ -204,7 +204,7 @@ export function PlanCard({
         <div
           ref={menuRef}
           style={{ top: renderedMenu.top, left: renderedMenu.left }}
-          className={`glass-surface fixed z-50 w-[236px] rounded-2xl p-1.5 shadow-2xl ${
+          className={`glass-popover fixed z-50 w-[236px] rounded-2xl p-1.5 ${
             menuExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
           }`}
           onClick={(e) => e.stopPropagation()}

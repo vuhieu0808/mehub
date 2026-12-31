@@ -217,7 +217,6 @@ export function PlansMonthGrid({
                       <button
                         type="button"
                         onClick={(e) => openOverflow(e, cell.date, items)}
-                        onMouseEnter={(e) => openOverflow(e, cell.date, items)}
                         className="px-1 text-left text-[11px] font-semibold text-slate-700 transition hover:text-slate-900 hover:underline"
                       >
                         +{overflowDesktop} mục khác
@@ -238,8 +237,7 @@ export function PlansMonthGrid({
           <div
             ref={popRef}
             style={{ top: renderedOverflow.top, left: renderedOverflow.left }}
-            onMouseLeave={() => setOverflow(null)}
-            className={`glass-surface fixed z-50 w-[280px] rounded-[22px] p-4 shadow-2xl ${
+            className={`glass-popover fixed z-50 w-[280px] rounded-[22px] p-4 ${
               overflowExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
             }`}
           >

@@ -482,7 +482,7 @@ export function PlansView() {
 
                 <AnimatedPanel
                   open={monthPickerOpen}
-                  className="glass-surface absolute top-full left-1/2 z-50 mt-2 w-[264px] -translate-x-1/2 rounded-[24px] p-4 shadow-2xl"
+                  className="glass-popover absolute top-full left-1/2 z-50 mt-2 w-[264px] -translate-x-1/2 rounded-[24px] p-4"
                 >
                   <div className="mb-3 flex items-center justify-between">
                     <button
