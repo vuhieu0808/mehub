@@ -79,7 +79,14 @@ export function App() {
   });
   const [authError, setAuthError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>("files");
+  const [animateTab, setAnimateTab] = useState(false);
   const [motionEnabled, setMotionEnabled] = useState<boolean>(getInitialMotionEnabled);
+
+  function handleSelectTab(tab: TabKey) {
+    if (tab === activeTab) return;
+    setAnimateTab(true);
+    setActiveTab(tab);
+  }
 
   const loadSession = useCallback(async () => {
     const tokens = loadTokens();
@@ -199,7 +206,7 @@ export function App() {
                 <button
                   key={tab.key}
                   type="button"
-                  onClick={() => setActiveTab(tab.key)}
+                  onClick={() => handleSelectTab(tab.key)}
                   className={`flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition ${
                     isActive
                       ? "glass-pill-active"
@@ -284,9 +291,14 @@ export function App() {
           </div>
         </header>
 
-        {/* Main content (keep outer wrapper free of transform/opacity so nested backdrop-filter renders immediately on F5) */}
+        {/* Main content: skip animation on initial F5 load so nested backdrop-filter renders immediately, animate on tab switches */}
         <main className="min-w-0 flex-1 px-4 pt-5 pb-28 md:px-8 md:py-8">
-          <div className={`mx-auto ${activeTab === "plans" ? "max-w-6xl" : "max-w-4xl"}`}>
+          <div
+            key={activeTab}
+            className={`mx-auto ${animateTab ? "animate-rise-in" : ""} ${
+              activeTab === "plans" ? "max-w-6xl" : "max-w-4xl"
+            }`}
+          >
             {activeTab !== "plans" && (
               <div className="mb-5">
                 <h1 className="text-xl font-semibold text-slate-900">{currentTab.label}</h1>
@@ -316,7 +328,7 @@ export function App() {
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setActiveTab(tab.key)}
+                onClick={() => handleSelectTab(tab.key)}
                 className={`flex flex-col items-center justify-center gap-0.5 rounded-full py-2 text-[11px] font-medium transition ${
                   isActive
                     ? "glass-pill-active"
