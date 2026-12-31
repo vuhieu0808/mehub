@@ -452,11 +452,37 @@ export function PlansSidebar({
                       setDraggingGroupId(null);
                       setDragOverGroupId(null);
                     }}
-                    className={`space-y-1.5 rounded-2xl transition ${
-                      isDragOver ? "ring-2 ring-sky-500/60" : ""
-                    } ${draggingGroupId === group.id ? "opacity-55" : ""}`}
+                    className={`group/grp space-y-1.5 rounded-2xl p-1 transition-all duration-200 ${
+                      isDragOver
+                        ? "bg-white/35 ring-2 ring-sky-500/60"
+                        : ""
+                    } ${
+                      draggingGroupId === group.id
+                        ? "scale-[1.02] bg-white/45 opacity-75 shadow-lg ring-1 ring-slate-900/15"
+                        : ""
+                    }`}
                   >
-                    <div className="group/grp flex items-center justify-between gap-1.5 px-1 py-0.5">
+                    <div className="flex items-center justify-between gap-1 px-1 py-0.5">
+                      {/* Expand / collapse chevron */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedGroups((prev) => ({
+                            ...prev,
+                            [group.id]: !(prev[group.id] ?? true),
+                          }))
+                        }
+                        aria-expanded={isOpen}
+                        aria-label={isOpen ? `Thu gọn ${group.name}` : `Mở rộng ${group.name}`}
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-white/60 hover:text-slate-900"
+                      >
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                            isOpen ? "rotate-0" : "-rotate-90"
+                          }`}
+                        />
+                      </button>
+
                       {/* Clickable color dot */}
                       <button
                         type="button"
@@ -515,27 +541,10 @@ export function PlansSidebar({
                           </button>
 
                           <div className="flex shrink-0 items-center gap-0.5">
-                            {/* Hidden until hover */}
-                            <button
-                              type="button"
-                              onClick={() => onQuickAdd("", group.name)}
-                              title={`Thêm việc vào ${group.name}`}
-                              aria-label={`Thêm việc vào ${group.name}`}
-                              className="rounded-full p-1 text-slate-700 opacity-0 transition group-hover/grp:opacity-100 hover:bg-white/70 hover:text-slate-900 focus:opacity-100"
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                            </button>
-
-                            {/* Always-subtle drag handle */}
+                            {/* Subtle drag handle */}
                             <span
                               title="Kéo để sắp xếp"
-                              onClick={() =>
-                                setExpandedGroups((prev) => ({
-                                  ...prev,
-                                  [group.id]: !(prev[group.id] ?? true),
-                                }))
-                              }
-                              className="cursor-grab rounded-full p-0.5 text-slate-500/75 transition hover:text-slate-900 active:cursor-grabbing"
+                              className="cursor-grab rounded-full p-0.5 text-slate-500/75 transition hover:scale-110 hover:bg-white/60 hover:text-slate-900 active:scale-95 active:cursor-grabbing"
                             >
                               <GripVertical className="h-3.5 w-3.5" />
                             </span>
@@ -544,8 +553,24 @@ export function PlansSidebar({
                       )}
                     </div>
 
+                    {/* Reveal bottom-up "+ Thêm task" row on hover */}
+                    {!isEditing && (
+                      <div className="grid grid-rows-[0fr] transition-all duration-200 group-hover/grp:grid-rows-[1fr]">
+                        <div className="overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => onQuickAdd("", group.name)}
+                            className="mt-0.5 ml-6 inline-flex translate-y-1.5 items-center gap-1 rounded-full border border-white/65 bg-white/55 px-2.5 py-1 text-[11px] font-semibold text-slate-800 opacity-0 transition-all duration-200 hover:bg-white/85 group-hover/grp:translate-y-0 group-hover/grp:opacity-100"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>Thêm task</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {isOpen && group.items.length > 0 && (
-                      <div className="space-y-1.5">
+                      <div className="animate-rise-in space-y-1.5">
                         {group.items.map((plan) => (
                           <div
                             key={plan.id}
