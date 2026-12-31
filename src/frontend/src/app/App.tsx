@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  CalendarDays,
   FolderOpen,
   Link2,
   Loader2,
@@ -15,6 +16,7 @@ import { FilesView } from "../features/files/FilesView";
 import { LoginView } from "../features/auth/LoginView";
 import { LinksView } from "../features/links/LinksView";
 import { NotesView } from "../features/notes/NotesView";
+import { PlansView } from "../features/plans/PlansView";
 import { ApiError, apiFetch } from "../lib/api";
 import {
   clearTokens,
@@ -24,7 +26,7 @@ import {
 } from "../lib/storage";
 import type { User } from "../lib/types";
 
-type TabKey = "files" | "notes" | "links";
+type TabKey = "files" | "notes" | "links" | "plans";
 
 interface TabItem {
   key: TabKey;
@@ -51,6 +53,12 @@ const TABS: TabItem[] = [
     label: "Liên kết",
     description: "Lưu trữ và phân loại đường dẫn hữu ích theo thẻ.",
     icon: Link2,
+  },
+  {
+    key: "plans",
+    label: "Kế hoạch",
+    description: "Quản lý công việc và lịch trình theo dòng thời gian và tháng.",
+    icon: CalendarDays,
   },
 ];
 
@@ -286,8 +294,10 @@ export function App() {
               <FilesView />
             ) : activeTab === "notes" ? (
               <NotesView />
-            ) : (
+            ) : activeTab === "links" ? (
               <LinksView />
+            ) : (
+              <PlansView />
             )}
           </div>
         </main>
@@ -295,7 +305,7 @@ export function App() {
         {/* Mobile floating bottom pill */}
         <nav
           aria-label="Điều hướng di động"
-          className="glass-chrome fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-20 grid grid-cols-3 gap-1 rounded-full p-1.5 md:hidden"
+          className="glass-chrome fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-20 grid grid-cols-4 gap-1 rounded-full p-1.5 md:hidden"
         >
           {TABS.map((tab) => {
             const Icon = tab.icon;
@@ -305,7 +315,7 @@ export function App() {
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
-                className={`flex flex-col items-center justify-center gap-0.5 rounded-full py-2 text-xs font-medium transition ${
+                className={`flex flex-col items-center justify-center gap-0.5 rounded-full py-2 text-[11px] font-medium transition ${
                   isActive
                     ? "glass-pill-active"
                     : "text-slate-700 hover:bg-white/40 hover:text-slate-900"
