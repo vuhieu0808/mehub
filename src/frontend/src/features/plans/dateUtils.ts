@@ -87,24 +87,29 @@ export function formatPlanWhen(plan: PlanItem): string {
   }
   if (!plan.startAt) return "";
   const start = new Date(plan.startAt);
+  if (Number.isNaN(start.getTime())) return "";
   const startDate = `${pad2(start.getDate())}/${pad2(start.getMonth() + 1)}`;
   if (plan.allDay) {
     if (plan.endAt) {
       const end = new Date(plan.endAt);
-      const endDate = `${pad2(end.getDate())}/${pad2(end.getMonth() + 1)}`;
-      if (endDate !== startDate) return `Cả ngày · ${startDate} – ${endDate}`;
+      if (!Number.isNaN(end.getTime())) {
+        const endDate = `${pad2(end.getDate())}/${pad2(end.getMonth() + 1)}`;
+        if (endDate !== startDate) return `Cả ngày · ${startDate} – ${endDate}`;
+      }
     }
     return `Cả ngày · ${startDate}`;
   }
   const startTime = formatShortTime(plan.startAt);
   if (plan.endAt) {
     const end = new Date(plan.endAt);
-    const endDate = `${pad2(end.getDate())}/${pad2(end.getMonth() + 1)}`;
-    const endTime = formatShortTime(plan.endAt);
-    if (endDate !== startDate) {
-      return `${startTime} ${startDate} – ${endTime} ${endDate}`;
+    if (!Number.isNaN(end.getTime())) {
+      const endDate = `${pad2(end.getDate())}/${pad2(end.getMonth() + 1)}`;
+      const endTime = formatShortTime(plan.endAt);
+      if (endDate !== startDate) {
+        return `${startTime} ${startDate} – ${endTime} ${endDate}`;
+      }
+      return `${startTime} – ${endTime}`;
     }
-    return `${startTime} – ${endTime}`;
   }
   return startTime;
 }
@@ -122,11 +127,21 @@ export function isPlanOverdue(plan: PlanItem, now = new Date()): boolean {
 export function planOccursOnDateKey(plan: PlanItem, dateKey: string): boolean {
   if (plan.kind === "task") {
     if (!plan.dueAt) return false;
-    return toLocalDateKey(new Date(plan.dueAt)) === dateKey;
+    const due = new Date(plan.dueAt);
+    if (Number.isNaN(due.getTime())) return false;
+    return toLocalDateKey(due) === dateKey;
   }
   if (!plan.startAt) return false;
-  const startKey = toLocalDateKey(new Date(plan.startAt));
-  const endKey = plan.endAt ? toLocalDateKey(new Date(plan.endAt)) : startKey;
+  const start = new Date(plan.startAt);
+  if (Number.isNaN(start.getTime())) return false;
+  const startKey = toLocalDateKey(start);
+  let endKey = startKey;
+  if (plan.endAt) {
+    const end = new Date(plan.endAt);
+    if (!Number.isNaN(end.getTime())) {
+      endKey = toLocalDateKey(end);
+    }
+  }
   return dateKey >= startKey && dateKey <= endKey;
 }
 
@@ -139,9 +154,11 @@ export function comparePlans(a: PlanItem, b: PlanItem): number {
   if (ta && tb) {
     const diff = Date.parse(ta) - Date.parse(tb);
     if (diff !== 0) return diff;
+  } else if (ta) {
+    return -1;
+  } else if (tb) {
+    return 1;
   }
-  if (ta) return -1;
-  if (tb) return 1;
   return Date.parse(b.createdAt) - Date.parse(a.createdAt);
 }
 
@@ -174,6 +191,10 @@ export function groupPlansForTimeline(plans: PlanItem[], now = new Date()): Time
       continue;
     }
     const anchorDate = new Date(anchorIso);
+    if (Number.isNaN(anchorDate.getTime())) {
+      unscheduled.push(plan);
+      continue;
+    }
     const key = toLocalDateKey(anchorDate);
     if (key === todayKey) {
       today.push(plan);
@@ -185,12 +206,13 @@ export function groupPlansForTimeline(plans: PlanItem[], now = new Date()): Time
       nextDaysMap.set(key, bucket);
     } else if (key > next7EndKey) {
       later.push(plan);
-    } else if (
-      plan.kind === "event" &&
-      plan.endAt &&
-      toLocalDateKey(new Date(plan.endAt)) >= todayKey
-    ) {
-      today.push(plan);
+    } else if (plan.kind === "event" && plan.endAt) {
+      const endDate = new Date(plan.endAt);
+      if (!Number.isNaN(endDate.getTime()) && toLocalDateKey(endDate) >= todayKey) {
+        today.push(plan);
+      } else {
+        past.push(plan);
+      }
     } else {
       past.push(plan);
     }

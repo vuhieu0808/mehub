@@ -1,8 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDays, ListTodo, Loader2, Plus, Search, X } from "lucide-react";
 import { ApiError, apiFetch } from "../../lib/api";
 import type { PlanItem, PlanKind } from "../../lib/types";
-import { buildMonthGrid, endOfLocalDay, startOfLocalDay, toLocalDateKey } from "./dateUtils";
+import {
+  buildMonthGrid,
+  comparePlans,
+  endOfLocalDay,
+  startOfLocalDay,
+  toLocalDateKey,
+} from "./dateUtils";
 import { PlanModal, type PlanFormPayload } from "./PlanModal";
 import { PlansMonthGrid } from "./PlansMonthGrid";
 import { PlansTimeline } from "./PlansTimeline";
@@ -12,11 +18,24 @@ type QuickFilter = "all" | "active" | "high" | "done";
 
 function mapPlanError(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
+    const msg = err.message && err.message !== err.code ? err.message : "";
     if (err.code === "NOT_FOUND") return "Không tìm thấy kế hoạch hoặc đã bị xóa.";
-    if (err.code === "INVALID_INPUT") return err.message || "Thông tin kế hoạch không hợp lệ.";
-    return err.message || fallback;
+    if (err.code === "INVALID_INPUT") return msg || "Thông tin kế hoạch không hợp lệ.";
+    return msg || fallback;
   }
   return fallback;
+}
+
+function pickDateForMonth(nextYear: number, nextMonth: number, currentSelected: string): string {
+  const cells = buildMonthGrid(nextYear, nextMonth);
+  if (cells.some((c) => c.key === currentSelected)) {
+    return currentSelected;
+  }
+  const today = new Date();
+  if (today.getFullYear() === nextYear && today.getMonth() === nextMonth) {
+    return toLocalDateKey(today);
+  }
+  return toLocalDateKey(new Date(nextYear, nextMonth, 1));
 }
 
 export function PlansView() {
@@ -55,49 +74,54 @@ export function PlansView() {
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const loadPlans = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const params = new URLSearchParams();
-        if (mode === "timeline") {
-          params.set("includeOverdue", "true");
-          params.set("includeUnscheduled", "true");
-        } else {
-          const cells = buildMonthGrid(year, monthIndex);
-          params.set("from", startOfLocalDay(cells[0].date).toISOString());
-          params.set("to", endOfLocalDay(cells[cells.length - 1].date).toISOString());
-        }
-        if (kindFilter !== "all") params.set("kind", kindFilter);
-        if (quickFilter === "active") params.set("status", "active");
-        if (quickFilter === "done") params.set("status", "done");
-        if (quickFilter === "high") params.set("priority", "1,2");
-        if (tagFilter) params.set("tag", tagFilter);
-        if (activeQuery) params.set("q", activeQuery);
+  const activeFetchRef = useRef<AbortController | null>(null);
 
-        const data = await apiFetch<{ plans: PlanItem[] }>(`/api/plans?${params.toString()}`, {
-          signal,
-        });
-        setPlans(data.plans);
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") {
-          return;
-        }
-        setError(mapPlanError(err, "Không thể tải danh sách kế hoạch."));
-      } finally {
-        if (!signal?.aborted) {
-          setLoading(false);
-        }
+  const loadPlans = useCallback(async () => {
+    activeFetchRef.current?.abort();
+    const controller = new AbortController();
+    activeFetchRef.current = controller;
+
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams();
+      if (mode === "timeline") {
+        params.set("includeOverdue", "true");
+        params.set("includeUnscheduled", "true");
+      } else {
+        const cells = buildMonthGrid(year, monthIndex);
+        params.set("from", startOfLocalDay(cells[0].date).toISOString());
+        params.set("to", endOfLocalDay(cells[cells.length - 1].date).toISOString());
       }
-    },
-    [mode, year, monthIndex, kindFilter, quickFilter, tagFilter, activeQuery]
-  );
+      if (kindFilter !== "all") params.set("kind", kindFilter);
+      if (quickFilter === "active") params.set("status", "active");
+      if (quickFilter === "done") params.set("status", "done");
+      if (quickFilter === "high") params.set("priority", "1,2");
+      if (tagFilter) params.set("tag", tagFilter);
+      if (activeQuery) params.set("q", activeQuery);
+
+      const data = await apiFetch<{ plans: PlanItem[] }>(`/api/plans?${params.toString()}`, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      setPlans(data.plans);
+    } catch (err) {
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+        return;
+      }
+      setError(mapPlanError(err, "Không thể tải danh sách kế hoạch."));
+    } finally {
+      if (!controller.signal.aborted && activeFetchRef.current === controller) {
+        setLoading(false);
+      }
+    }
+  }, [mode, year, monthIndex, kindFilter, quickFilter, tagFilter, activeQuery]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadPlans(controller.signal);
-    return () => controller.abort();
+    void loadPlans();
+    return () => {
+      activeFetchRef.current?.abort();
+    };
   }, [loadPlans]);
 
   // Keep union of all tags seen in this session so picking a tag filter does not hide other tags
@@ -137,69 +161,90 @@ export function PlansView() {
     setModalError(null);
     try {
       if (editingPlan) {
-        const res = await apiFetch<{ plan: PlanItem }>(`/api/plans/${editingPlan.id}`, {
+        await apiFetch<{ plan: PlanItem }>(`/api/plans/${editingPlan.id}`, {
           method: "PATCH",
           body: JSON.stringify(payload),
         });
-        setPlans((prev) => prev.map((p) => (p.id === res.plan.id ? res.plan : p)));
       } else {
         await apiFetch<{ plan: PlanItem }>("/api/plans", {
           method: "POST",
           body: JSON.stringify(payload),
         });
-        await loadPlans();
       }
-      setModalOpen(false);
     } catch (err) {
       setModalError(mapPlanError(err, "Không thể lưu kế hoạch."));
-    } finally {
       setSaving(false);
+      return;
     }
+    setModalOpen(false);
+    setSaving(false);
+    void loadPlans();
   }
 
   async function handleToggleDone(plan: PlanItem) {
     const nextStatus = plan.status === "done" ? "todo" : "done";
-    const previous = plans;
-    setPlans((prev) => prev.map((p) => (p.id === plan.id ? { ...p, status: nextStatus } : p)));
+    const removedByFilter =
+      (quickFilter === "active" && nextStatus === "done") ||
+      (quickFilter === "done" && nextStatus === "todo");
+
+    setPlans((prev) =>
+      removedByFilter
+        ? prev.filter((p) => p.id !== plan.id)
+        : prev.map((p) => (p.id === plan.id ? { ...p, status: nextStatus } : p))
+    );
     try {
       const res = await apiFetch<{ plan: PlanItem }>(`/api/plans/${plan.id}`, {
         method: "PATCH",
         body: JSON.stringify({ status: nextStatus }),
       });
-      setPlans((prev) => prev.map((p) => (p.id === res.plan.id ? res.plan : p)));
+      setPlans((prev) => {
+        const stillMatches =
+          (quickFilter !== "active" || res.plan.status !== "done") &&
+          (quickFilter !== "done" || res.plan.status === "done");
+        if (!stillMatches) {
+          return prev.filter((p) => p.id !== res.plan.id);
+        }
+        return prev.some((p) => p.id === res.plan.id)
+          ? prev.map((p) => (p.id === res.plan.id ? res.plan : p)).sort(comparePlans)
+          : prev;
+      });
     } catch (err) {
-      setPlans(previous);
+      setPlans((prev) => {
+        if (prev.some((p) => p.id === plan.id)) {
+          return prev.map((p) => (p.id === plan.id ? plan : p)).sort(comparePlans);
+        }
+        return removedByFilter ? [...prev, plan].sort(comparePlans) : prev;
+      });
       setError(mapPlanError(err, "Không thể cập nhật trạng thái."));
     }
   }
 
   async function handleDelete(plan: PlanItem) {
-    const previous = plans;
     setPlans((prev) => prev.filter((p) => p.id !== plan.id));
     try {
       await apiFetch<void>(`/api/plans/${plan.id}`, { method: "DELETE" });
     } catch (err) {
-      setPlans(previous);
+      setPlans((prev) =>
+        prev.some((p) => p.id === plan.id) ? prev : [...prev, plan].sort(comparePlans)
+      );
       setError(mapPlanError(err, "Không thể xóa kế hoạch."));
     }
   }
 
   function handlePrevMonth() {
-    if (monthIndex === 0) {
-      setYear((y) => y - 1);
-      setMonthIndex(11);
-    } else {
-      setMonthIndex((m) => m - 1);
-    }
+    const nextYear = monthIndex === 0 ? year - 1 : year;
+    const nextMonth = monthIndex === 0 ? 11 : monthIndex - 1;
+    setYear(nextYear);
+    setMonthIndex(nextMonth);
+    setSelectedDateKey((prev) => pickDateForMonth(nextYear, nextMonth, prev));
   }
 
   function handleNextMonth() {
-    if (monthIndex === 11) {
-      setYear((y) => y + 1);
-      setMonthIndex(0);
-    } else {
-      setMonthIndex((m) => m + 1);
-    }
+    const nextYear = monthIndex === 11 ? year + 1 : year;
+    const nextMonth = monthIndex === 11 ? 0 : monthIndex + 1;
+    setYear(nextYear);
+    setMonthIndex(nextMonth);
+    setSelectedDateKey((prev) => pickDateForMonth(nextYear, nextMonth, prev));
   }
 
   function handleJumpToday() {
@@ -218,7 +263,7 @@ export function PlansView() {
   }
 
   const hasFilters = Boolean(
-    query.trim() || quickFilter !== "all" || kindFilter !== "all" || tagFilter
+    activeQuery.trim() || quickFilter !== "all" || kindFilter !== "all" || tagFilter
   );
 
   return (
@@ -368,6 +413,21 @@ export function PlansView() {
             className="glass-control rounded-full px-4 py-2 text-xs font-semibold text-slate-800"
           >
             Xóa bộ lọc
+          </button>
+        </div>
+      ) : mode === "timeline" && plans.length === 0 ? (
+        <div className="glass-surface flex flex-col items-center gap-3 rounded-[28px] px-4 py-12 text-center">
+          <p className="text-sm font-medium text-slate-800">Bạn chưa có kế hoạch nào.</p>
+          <p className="text-xs text-slate-600">
+            Tạo công việc hoặc sự kiện đầu tiên để bắt đầu theo dõi lịch trình.
+          </p>
+          <button
+            type="button"
+            onClick={() => openCreateModal()}
+            className="glass-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Thêm kế hoạch</span>
           </button>
         </div>
       ) : mode === "timeline" ? (
