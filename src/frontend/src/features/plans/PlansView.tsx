@@ -658,7 +658,7 @@ export function PlansView() {
           )}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-1 [scrollbar-gutter:stable]">
+        <div className="-mr-2.5 min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-1 [scrollbar-gutter:stable]">
           {!hasLoaded ? (
             <div className="glass-surface flex items-center justify-center gap-2 rounded-[24px] py-16 text-sm text-slate-700">
               <Loader2 className="h-5 w-5 animate-spin text-sky-600" />
