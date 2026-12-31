@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../../app.js";
 import { parseEnv } from "../../config/env.js";
 import type { DbClient } from "../../db/pool.js";
@@ -398,8 +398,11 @@ describe("plans routes", () => {
   });
 
   it("filters by from/to range, includeOverdue, includeUnscheduled, priority, kind, status=active, tag, and q", async () => {
-    const app = await buildApp({ db: createDb(), env });
-    const tokenA = signAccessToken({ id: "u1", role: "member" }, env);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-30T12:00:00.000Z"));
+    try {
+      const app = await buildApp({ db: createDb(), env });
+      const tokenA = signAccessToken({ id: "u1", role: "member" }, env);
 
     const createItem = (payload: Record<string, unknown>) =>
       app.inject({
@@ -570,7 +573,10 @@ describe("plans routes", () => {
       "Multi-day Overlap Event",
     ]);
 
-    await app.close();
+      await app.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rejects invalid priority query, invalid range query, and invalid UUID", async () => {
