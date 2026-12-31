@@ -429,10 +429,10 @@ export function PlansView() {
               <button
                 type="button"
                 onClick={() => setMode("timeline")}
-                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
                   mode === "timeline"
                     ? "bg-slate-900 text-white shadow-sm"
-                    : "text-slate-700 hover:bg-white/40"
+                    : "text-slate-700 hover:bg-white/55"
                 }`}
               >
                 Dòng thời gian
@@ -440,10 +440,10 @@ export function PlansView() {
               <button
                 type="button"
                 onClick={() => setMode("month")}
-                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
                   mode === "month"
                     ? "bg-slate-900 text-white shadow-sm"
-                    : "text-slate-700 hover:bg-white/40"
+                    : "text-slate-700 hover:bg-white/55"
                 }`}
               >
                 Lịch tháng

@@ -471,10 +471,10 @@ export function PlansSidebar({
           <button
             type="button"
             onClick={() => onChangeTab("backlog")}
-            className={`rounded-full py-1.5 text-xs font-semibold transition ${
+            className={`rounded-full py-1.5 text-xs font-semibold transition-colors duration-150 ${
               sidebarTab === "backlog"
                 ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-700 hover:bg-white/40"
+                : "text-slate-700 hover:bg-white/55"
             }`}
           >
             Kho công việc
@@ -482,10 +482,10 @@ export function PlansSidebar({
           <button
             type="button"
             onClick={() => onChangeTab("reminder")}
-            className={`rounded-full py-1.5 text-xs font-semibold transition ${
+            className={`rounded-full py-1.5 text-xs font-semibold transition-colors duration-150 ${
               sidebarTab === "reminder"
                 ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-700 hover:bg-white/40"
+                : "text-slate-700 hover:bg-white/55"
             }`}
           >
             Reminder
