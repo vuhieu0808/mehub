@@ -73,8 +73,15 @@ function pickDateForMonth(nextYear: number, nextMonth: number, currentSelected: 
 export function PlansView() {
   const now = new Date();
   const [mode, setMode] = useState<ViewMode>("timeline");
+  const [animateMode, setAnimateMode] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("reminder");
   const [showFilters, setShowFilters] = useState(false);
+
+  function handleSelectMode(next: ViewMode) {
+    if (next === mode) return;
+    setAnimateMode(true);
+    setMode(next);
+  }
 
   const [savedGroups, setSavedGroups] = useState<PlanGroup[]>(loadSavedGroups);
   const [modalDefaultGroup, setModalDefaultGroup] = useState<string | null>(null);
@@ -429,7 +436,7 @@ export function PlansView() {
             <div className="glass-chrome isolate transform-gpu inline-flex items-center gap-1 rounded-full p-1">
               <button
                 type="button"
-                onClick={() => setMode("timeline")}
+                onClick={() => handleSelectMode("timeline")}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
                   mode === "timeline"
                     ? "bg-slate-900 text-white shadow-sm"
@@ -440,7 +447,7 @@ export function PlansView() {
               </button>
               <button
                 type="button"
-                onClick={() => setMode("month")}
+                onClick={() => handleSelectMode("month")}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
                   mode === "month"
                     ? "bg-slate-900 text-white shadow-sm"
@@ -658,7 +665,7 @@ export function PlansView() {
               <span>Đang tải kế hoạch…</span>
             </div>
           ) : mode === "timeline" ? (
-            <div key="mode-timeline">
+            <div key="mode-timeline" className={animateMode ? "animate-rise-in" : undefined}>
               <PlansTimeline
                 year={year}
                 monthIndex={monthIndex}
@@ -673,7 +680,10 @@ export function PlansView() {
               />
             </div>
           ) : (
-            <div key="mode-month" className="lg:h-full">
+            <div
+              key="mode-month"
+              className={`${animateMode ? "animate-rise-in " : ""}lg:h-full`}
+            >
               <PlansMonthGrid
                 year={year}
                 monthIndex={monthIndex}

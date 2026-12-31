@@ -113,6 +113,13 @@ export function PlansSidebar({
   onDelete,
 }: PlansSidebarProps) {
   const [addingGroup, setAddingGroup] = useState(false);
+  const [animateTab, setAnimateTab] = useState(false);
+
+  function handleSelectTab(tab: SidebarTab) {
+    if (tab === sidebarTab) return;
+    setAnimateTab(true);
+    onChangeTab(tab);
+  }
   const [newGroupName, setNewGroupName] = useState("");
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [expandedReminders, setExpandedReminders] = useState<Record<string, boolean>>({
@@ -464,7 +471,7 @@ export function PlansSidebar({
         <div className="grid shrink-0 grid-cols-2 gap-1 rounded-full border border-white/60 bg-white/40 p-1">
           <button
             type="button"
-            onClick={() => onChangeTab("backlog")}
+            onClick={() => handleSelectTab("backlog")}
             className={`rounded-full py-1.5 text-xs font-semibold transition-colors duration-150 ${
               sidebarTab === "backlog"
                 ? "bg-slate-900 text-white shadow-sm"
@@ -475,7 +482,7 @@ export function PlansSidebar({
           </button>
           <button
             type="button"
-            onClick={() => onChangeTab("reminder")}
+            onClick={() => handleSelectTab("reminder")}
             className={`rounded-full py-1.5 text-xs font-semibold transition-colors duration-150 ${
               sidebarTab === "reminder"
                 ? "bg-slate-900 text-white shadow-sm"
@@ -487,7 +494,10 @@ export function PlansSidebar({
         </div>
 
         {sidebarTab === "backlog" ? (
-          <div key="tab-backlog" className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
+          <div
+            key="tab-backlog"
+            className={`${animateTab ? "animate-rise-in " : ""}mt-3 flex min-h-0 flex-1 flex-col gap-3`}
+          >
             {addingGroup ? (
               <form onSubmit={handleAddGroupSubmit} className="flex items-center gap-1.5">
                 <input
@@ -697,7 +707,10 @@ export function PlansSidebar({
             </div>
           </div>
         ) : (
-          <div key="tab-reminder" className="mt-4 space-y-2.5">
+          <div
+            key="tab-reminder"
+            className={`${animateTab ? "animate-rise-in " : ""}mt-4 space-y-2.5`}
+          >
             {renderReminderSection("overdue", "Quá hạn", "bg-rose-400", buckets.overdue, yesterdayKey)}
             {renderReminderSection("today", "Hôm nay", "bg-sky-600", buckets.today, todayKey)}
             {renderReminderSection("important", "Quan trọng", "bg-amber-400", buckets.important)}
