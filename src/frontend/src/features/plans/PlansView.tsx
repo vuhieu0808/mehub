@@ -18,7 +18,6 @@ import {
   planOccursOnDateKey,
   toLocalDateKey,
 } from "./dateUtils";
-import { PlanCard } from "./PlanCard";
 import { PlanModal, type PlanFormPayload } from "./PlanModal";
 import { PlansMonthGrid } from "./PlansMonthGrid";
 import { PlansTimeline } from "./PlansTimeline";
@@ -49,12 +48,38 @@ function pickDateForMonth(nextYear: number, nextMonth: number, currentSelected: 
   return toLocalDateKey(new Date(nextYear, nextMonth, 1));
 }
 
+const GROUPS_STORAGE_KEY = "mehub_plan_groups";
+
+function loadSavedGroups(): string[] {
+  try {
+    const raw = localStorage.getItem(GROUPS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveGroups(groups: string[]) {
+  try {
+    localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(groups));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function PlansView() {
   const now = new Date();
   const [mode, setMode] = useState<ViewMode>("timeline");
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("reminder");
   const [focusBucket, setFocusBucket] = useState<FocusBucket>("all");
   const [showFilters, setShowFilters] = useState(false);
+
+  const [savedGroups, setSavedGroups] = useState<string[]>(loadSavedGroups);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [selectedGroupFilter, setSelectedGroupFilter] = useState<string | null>(null);
+  const [modalDefaultGroup, setModalDefaultGroup] = useState<string | null>(null);
 
   const [year, setYear] = useState(now.getFullYear());
   const [monthIndex, setMonthIndex] = useState(now.getMonth());
@@ -109,12 +134,32 @@ export function PlansView() {
   }, [loadPlans]);
 
   const allTags = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(savedGroups);
     for (const p of allPlans) {
       for (const t of p.tags) set.add(t);
     }
     return Array.from(set).sort();
-  }, [allPlans]);
+  }, [allPlans, savedGroups]);
+
+  function handleCreateGroup(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    const name = newGroupName.trim();
+    if (!name) return;
+    if (!savedGroups.includes(name)) {
+      const next = [...savedGroups, name].sort();
+      setSavedGroups(next);
+      saveGroups(next);
+    }
+    setNewGroupName("");
+  }
+
+  function handleRemoveGroup(name: string) {
+    const next = savedGroups.filter((g) => g !== name);
+    setSavedGroups(next);
+    saveGroups(next);
+    if (selectedGroupFilter === name) setSelectedGroupFilter(null);
+    if (tagFilter === name) setTagFilter(null);
+  }
 
   const counts = useMemo(() => {
     const currentNow = new Date();
@@ -153,6 +198,7 @@ export function PlansView() {
       .filter((p) => {
         if (kindFilter !== "all" && p.kind !== kindFilter) return false;
         if (tagFilter && !p.tags.includes(tagFilter)) return false;
+        if (selectedGroupFilter && !p.tags.includes(selectedGroupFilter)) return false;
         if (q) {
           const hay = `${p.title} ${p.description ?? ""}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -169,12 +215,13 @@ export function PlansView() {
         return true;
       })
       .sort(comparePlans);
-  }, [allPlans, kindFilter, tagFilter, query, focusBucket]);
+  }, [allPlans, kindFilter, tagFilter, selectedGroupFilter, query, focusBucket]);
 
-  function openCreateModal(dateKey?: string) {
+  function openCreateModal(dateKey?: string, group?: string | null) {
     setEditingPlan(null);
     setModalError(null);
     setModalDateKey(dateKey ?? selectedDateKey);
+    setModalDefaultGroup(group ?? selectedGroupFilter);
     setModalOpen(true);
   }
 
@@ -351,37 +398,95 @@ export function PlansView() {
               })}
             </div>
           ) : (
-            <div className="mt-3 flex min-h-0 flex-1 flex-col gap-2">
-              <div className="flex shrink-0 items-center justify-between px-1">
-                <span className="text-xs font-semibold text-slate-700">
-                  Chưa xếp lịch ({backlogPlans.length})
-                </span>
+            <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
+              {/* Create group form */}
+              <form onSubmit={handleCreateGroup} className="flex shrink-0 items-center gap-1.5">
+                <input
+                  type="text"
+                  value={newGroupName}
+                  onChange={(e) => setNewGroupName(e.target.value)}
+                  placeholder="Tên nhóm mới…"
+                  className="min-w-0 flex-1 rounded-full border border-white/60 bg-white/55 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 outline-none focus:border-white"
+                />
                 <button
-                  type="button"
-                  onClick={() => openCreateModal()}
-                  className="inline-flex items-center gap-0.5 text-xs font-semibold text-sky-700 hover:underline"
+                  type="submit"
+                  aria-label="Tạo nhóm"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition hover:bg-slate-800"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>Thêm</span>
                 </button>
+              </form>
+
+              {/* Groups list */}
+              <div className="space-y-1 overflow-y-auto pr-0.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedGroupFilter(null)}
+                  className={`flex w-full items-center justify-between gap-2 rounded-2xl px-3 py-2 text-left text-xs font-semibold transition ${
+                    selectedGroupFilter === null
+                      ? "glass-pill-active"
+                      : "text-slate-700 hover:bg-white/45"
+                  }`}
+                >
+                  <span>Tất cả công việc</span>
+                  <span className="text-[11px] font-medium text-slate-600">
+                    • {backlogPlans.length}
+                  </span>
+                </button>
+
+                {allTags.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-white/60 bg-white/25 px-3 py-4 text-center text-xs text-slate-600">
+                    Tạo nhóm mới để gom và thêm việc nhanh.
+                  </p>
+                ) : (
+                  allTags.map((group) => {
+                    const active = selectedGroupFilter === group;
+                    const groupCount = allPlans.filter((p) => p.tags.includes(group)).length;
+                    const isCustomSaved = savedGroups.includes(group);
+                    return (
+                      <div
+                        key={group}
+                        className={`group/grp flex items-center gap-1 rounded-2xl px-2.5 py-1.5 transition ${
+                          active ? "glass-pill-active" : "hover:bg-white/45"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedGroupFilter((prev) => (prev === group ? null : group))
+                          }
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs font-semibold text-slate-800"
+                        >
+                          <span className="truncate">{group}</span>
+                          <span className="shrink-0 text-[11px] font-medium text-slate-600">
+                            • {groupCount}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openCreateModal("", group)}
+                          title={`Thêm việc vào nhóm ${group}`}
+                          aria-label={`Thêm việc vào nhóm ${group}`}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-700 transition hover:bg-white/80 hover:text-slate-900"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                        {isCustomSaved && groupCount === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveGroup(group)}
+                            title={`Xóa nhóm ${group}`}
+                            aria-label={`Xóa nhóm ${group}`}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-700"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
               </div>
-              {backlogPlans.length === 0 ? (
-                <p className="rounded-2xl border border-dashed border-white/60 bg-white/25 px-3 py-4 text-center text-xs text-slate-600">
-                  Chưa có công việc tồn đọng.
-                </p>
-              ) : (
-                <div className="space-y-2 overflow-y-auto pr-0.5">
-                  {backlogPlans.map((plan) => (
-                    <PlanCard
-                      key={plan.id}
-                      plan={plan}
-                      onToggleDone={(p) => void handleToggleDone(p)}
-                      onEdit={openEditModal}
-                      onDelete={(p) => void handleDelete(p)}
-                    />
-                  ))}
-                </div>
-              )}
             </div>
           )}
         </aside>
@@ -599,6 +704,8 @@ export function PlansView() {
         open={modalOpen}
         initialPlan={editingPlan}
         defaultDateKey={modalDateKey}
+        defaultGroup={modalDefaultGroup}
+        groups={allTags}
         saving={saving}
         error={modalError}
         onClose={() => setModalOpen(false)}

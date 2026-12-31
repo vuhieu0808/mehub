@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, Clock, Loader2, Trash2, X } from "lucide-react";
+import { Check, Loader2, Trash2, X } from "lucide-react";
 import type { PlanItem, PlanKind, PlanPriority, PlanStatus } from "../../lib/types";
+import { addDays, fromLocalDateKey, toLocalDateKey } from "./dateUtils";
 import {
-  addDays,
-  fromLocalDateKey,
-  toLocalDateKey,
-} from "./dateUtils";
+  formatShortDateLabel,
+  GlassDatePicker,
+  GlassSelect,
+  GlassTimePicker,
+} from "./GlassPickers";
 import { PRIORITY_LIST } from "./priority";
 
 export interface PlanFormPayload {
@@ -25,6 +27,8 @@ interface PlanModalProps {
   open: boolean;
   initialPlan: PlanItem | null;
   defaultDateKey: string;
+  defaultGroup?: string | null;
+  groups: string[];
   saving: boolean;
   error: string | null;
   onClose: () => void;
@@ -33,15 +37,6 @@ interface PlanModalProps {
 }
 
 type DateChoice = "today" | "tomorrow" | "after" | "other" | "none";
-
-function parseTags(input: string): string[] {
-  const seen = new Set<string>();
-  for (const part of input.split(",")) {
-    const t = part.trim();
-    if (t && !seen.has(t)) seen.add(t);
-  }
-  return Array.from(seen).slice(0, 20);
-}
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -67,6 +62,8 @@ export function PlanModal({
   open,
   initialPlan,
   defaultDateKey,
+  defaultGroup = null,
+  groups,
   saving,
   error,
   onClose,
@@ -78,11 +75,11 @@ export function PlanModal({
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<PlanPriority>(3);
   const [status, setStatus] = useState<PlanStatus>("todo");
+  const [selectedGroup, setSelectedGroup] = useState<string>("");
   const [dateKey, setDateKey] = useState(defaultDateKey);
   const [dateChoice, setDateChoice] = useState<DateChoice>("today");
   const [timeStr, setTimeStr] = useState("");
   const [endTimeStr, setEndTimeStr] = useState("");
-  const [tagsInput, setTagsInput] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
 
   const today = new Date();
@@ -107,27 +104,27 @@ export function PlanModal({
       setDescription(initialPlan.description ?? "");
       setPriority(initialPlan.priority);
       setStatus(initialPlan.status);
+      setSelectedGroup(initialPlan.tags[0] ?? "");
       const anchor = initialPlan.kind === "task" ? initialPlan.dueAt : initialPlan.startAt;
       const key = anchor ? toLocalDateKey(new Date(anchor)) : "";
       setDateKey(key || defaultDateKey);
       setDateChoice(key ? resolveChoiceFromKey(key) : "none");
       setTimeStr(initialPlan.allDay ? "" : formatTimeInput(anchor));
       setEndTimeStr(initialPlan.allDay ? "" : formatTimeInput(initialPlan.endAt));
-      setTagsInput(initialPlan.tags.join(", "));
     } else {
       setKind("task");
       setTitle("");
       setDescription("");
       setPriority(3);
       setStatus("todo");
+      setSelectedGroup(defaultGroup ?? "");
       setDateKey(defaultDateKey);
-      setDateChoice(resolveChoiceFromKey(defaultDateKey));
+      setDateChoice(defaultDateKey ? resolveChoiceFromKey(defaultDateKey) : "none");
       setTimeStr("");
       setEndTimeStr("");
-      setTagsInput("");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialPlan, defaultDateKey]);
+  }, [open, initialPlan, defaultDateKey, defaultGroup]);
 
   useEffect(() => {
     if (!open) return;
@@ -184,6 +181,11 @@ export function PlanModal({
       dueAt = combineDateAndTime(dateKey, timeStr);
     }
 
+    const extraTags = initialPlan ? initialPlan.tags.slice(1) : [];
+    const nextTags = selectedGroup
+      ? [selectedGroup, ...extraTags.filter((t) => t !== selectedGroup)]
+      : extraTags;
+
     const payload: PlanFormPayload = {
       kind,
       title: title.trim(),
@@ -194,11 +196,16 @@ export function PlanModal({
       startAt,
       endAt,
       dueAt,
-      tags: parseTags(tagsInput),
+      tags: nextTags.slice(0, 20),
     };
 
     await onSave(payload);
   }
+
+  const groupOptions = [
+    { value: "", label: "Cần làm (Mặc định)" },
+    ...groups.map((g) => ({ value: g, label: g })),
+  ];
 
   const displayError = localError || error;
   const isDone = status === "done";
@@ -217,7 +224,7 @@ export function PlanModal({
         className="glass-surface max-h-[90dvh] w-full max-w-[540px] overflow-y-auto rounded-[28px] p-6"
       >
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
-          {/* Header: bold inline title + close icon */}
+          {/* Header: bold inline title + close */}
           <div className="flex items-start gap-3">
             <input
               type="text"
@@ -238,34 +245,25 @@ export function PlanModal({
             </button>
           </div>
 
-          {/* Group & Status row */}
+          {/* Nhóm (custom GlassSelect) + Loại */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <p className="mb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+              <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
                 Nhóm
               </p>
-              <select
-                value={kind}
-                onChange={(e) => {
-                  const next = e.target.value as PlanKind;
-                  setKind(next);
-                  if (next === "event" && dateChoice === "none") {
-                    setDateChoice(resolveChoiceFromKey(defaultDateKey));
-                    setDateKey(defaultDateKey);
-                  }
-                }}
-                className="w-full appearance-none border-b border-slate-900/12 bg-transparent py-1.5 text-sm font-medium text-slate-900 outline-none"
-              >
-                <option value="task">Cần làm (Công việc)</option>
-                <option value="event">Lịch trình (Sự kiện)</option>
-              </select>
+              <GlassSelect
+                value={selectedGroup}
+                options={groupOptions}
+                onChange={setSelectedGroup}
+                placeholder="Chọn nhóm…"
+              />
             </div>
 
             <div>
-              <p className="mb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+              <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
                 Ưu tiên
               </p>
-              <div className="flex items-center gap-1.5 pt-0.5">
+              <div className="flex items-center gap-1.5">
                 {PRIORITY_LIST.map((p) => {
                   const active = priority === p.value;
                   return (
@@ -273,10 +271,10 @@ export function PlanModal({
                       key={p.value}
                       type="button"
                       onClick={() => setPriority(p.value)}
-                      className={`inline-flex flex-1 items-center justify-center gap-1 rounded-full border py-1 text-xs font-semibold transition ${
+                      className={`inline-flex flex-1 items-center justify-center gap-1 rounded-2xl border py-2 text-xs font-semibold transition ${
                         active
                           ? p.buttonActiveClass
-                          : "border-slate-900/10 bg-white/45 text-slate-700 hover:bg-white/75"
+                          : "border-white/60 bg-white/45 text-slate-700 hover:bg-white/75"
                       }`}
                     >
                       <span className={`h-2 w-2 rounded-full ${p.dotClass}`} />
@@ -288,31 +286,47 @@ export function PlanModal({
             </div>
           </div>
 
-          {/* Date pills + Time picker split row */}
+          {/* Date pills + Custom Time picker */}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
             <div className="min-w-0 flex-1">
               <div className="mb-1.5 flex items-center justify-between">
                 <p className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
                   {kind === "task" ? "Ngày đến hạn" : "Ngày diễn ra"}
                 </p>
-                {kind === "task" && dateChoice !== "none" && (
+                <div className="flex items-center gap-2">
+                  {kind === "task" && dateChoice !== "none" && (
+                    <button
+                      type="button"
+                      onClick={() => pickDateChoice("none")}
+                      className="text-[11px] font-medium text-slate-500 hover:text-slate-800"
+                    >
+                      Bỏ ngày
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => pickDateChoice("none")}
-                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800"
+                    onClick={() => {
+                      const next: PlanKind = kind === "task" ? "event" : "task";
+                      setKind(next);
+                      if (next === "event" && dateChoice === "none") {
+                        setDateChoice(resolveChoiceFromKey(defaultDateKey || todayKey));
+                        setDateKey(defaultDateKey || todayKey);
+                      }
+                    }}
+                    className="text-[11px] font-semibold text-sky-700 hover:underline"
                   >
-                    Chưa xếp lịch
+                    {kind === "task" ? "Đổi sang Sự kiện" : "Đổi sang Công việc"}
                   </button>
-                )}
+                </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-0.5 rounded-full border border-slate-900/10 bg-white/60 p-1">
+              <div className="grid grid-cols-4 gap-0.5 rounded-full border border-white/65 bg-white/55 p-1">
                 {(
                   [
                     ["today", "Hôm nay"],
                     ["tomorrow", "Ngày mai"],
                     ["after", "Ngày mốt"],
-                    ["other", "Ngày khác"],
+                    ["other", dateChoice === "other" ? formatShortDateLabel(dateKey).slice(0, 5) : "Ngày khác"],
                   ] as const
                 ).map(([choice, label]) => (
                   <button
@@ -331,15 +345,12 @@ export function PlanModal({
               </div>
 
               {dateChoice === "other" && (
-                <input
-                  type="date"
-                  value={dateKey}
-                  onChange={(e) => setDateKey(e.target.value)}
-                  className="mt-2 w-full rounded-xl border border-slate-900/12 bg-white/75 px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-slate-500"
-                />
+                <GlassDatePicker value={dateKey} onChange={setDateKey} />
               )}
               {dateChoice === "none" && (
-                <p className="mt-1.5 text-xs text-slate-500">Sẽ lưu vào Kho công việc (chưa xếp lịch).</p>
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Lưu vào nhóm trong Kho công việc (không gắn ngày).
+                </p>
               )}
             </div>
 
@@ -349,29 +360,28 @@ export function PlanModal({
               <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
                 {kind === "task" ? "Giờ đến hạn" : "Giờ bắt đầu"}
               </p>
-              <label className="relative flex cursor-pointer items-center justify-between gap-2 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5">
-                <input
-                  type="time"
-                  value={timeStr}
-                  disabled={dateChoice === "none"}
-                  onChange={(e) => setTimeStr(e.target.value)}
-                  className="w-full bg-transparent text-xs font-medium text-slate-900 outline-none disabled:opacity-40"
-                />
-                <Clock className="pointer-events-none h-4 w-4 shrink-0 text-slate-500" />
-              </label>
+              <GlassTimePicker
+                value={timeStr}
+                disabled={dateChoice === "none"}
+                placeholder="Chọn giờ"
+                onChange={setTimeStr}
+              />
               {kind === "event" && timeStr && (
-                <input
-                  type="time"
-                  value={endTimeStr}
-                  onChange={(e) => setEndTimeStr(e.target.value)}
-                  aria-label="Giờ kết thúc"
-                  className="mt-1.5 w-full rounded-full border border-slate-900/10 bg-white/60 px-3 py-1 text-xs text-slate-800 outline-none"
-                />
+                <div className="mt-2">
+                  <p className="mb-1 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
+                    Kết thúc
+                  </p>
+                  <GlassTimePicker
+                    value={endTimeStr}
+                    placeholder="Giờ kết thúc"
+                    onChange={setEndTimeStr}
+                  />
+                </div>
               )}
             </div>
           </div>
 
-          {/* Notes / Description */}
+          {/* Notes */}
           <div>
             <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
               Ghi chú
@@ -381,21 +391,7 @@ export function PlanModal({
               onChange={(e) => setDescription(e.target.value)}
               rows={4}
               placeholder="Thêm chi tiết cho lời nhắc..."
-              className="w-full rounded-2xl border border-slate-900/10 bg-white/75 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-slate-400"
-            />
-          </div>
-
-          {/* Tags */}
-          <div>
-            <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-              Thẻ
-            </p>
-            <input
-              type="text"
-              value={tagsInput}
-              onChange={(e) => setTagsInput(e.target.value)}
-              placeholder="học tập, công việc, cá nhân (cách nhau bằng dấu phẩy)"
-              className="w-full rounded-full border border-slate-900/10 bg-white/65 px-4 py-2 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-slate-400"
+              className="w-full rounded-2xl border border-white/65 bg-white/65 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-white"
             />
           </div>
 
@@ -405,7 +401,7 @@ export function PlanModal({
             </p>
           )}
 
-          {/* Footer matching reference screenshot */}
+          {/* Footer */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             {initialPlan ? (
               <button
