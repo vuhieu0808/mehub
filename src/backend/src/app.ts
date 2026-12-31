@@ -7,6 +7,7 @@ import { registerAuthRoutes } from "./modules/auth/routes.js";
 import { registerUserAdminRoutes } from "./modules/users/routes.js";
 import { registerNoteRoutes } from "./modules/notes/routes.js";
 import { registerLinkRoutes } from "./modules/links/routes.js";
+import { registerPlanRoutes } from "./modules/plans/routes.js";
 import type { DriveClient } from "./modules/drive/types.js";
 import { registerFileRoutes } from "./modules/files/routes.js";
 
@@ -32,6 +33,7 @@ export async function buildApp({ db, env, drive }: AppDeps): Promise<FastifyInst
   registerUserAdminRoutes(app, db, requireAdmin);
   registerNoteRoutes(app, db, requireAuth);
   registerLinkRoutes(app, db, requireAuth);
+  registerPlanRoutes(app, db, requireAuth);
   if (drive) {
     registerFileRoutes(app, db, env, drive, requireAuth);
   }

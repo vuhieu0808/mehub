@@ -47,3 +47,25 @@ CREATE TABLE IF NOT EXISTS links (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_links_user_id ON links(user_id);
+
+CREATE TABLE IF NOT EXISTS plans (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('task', 'event')),
+  title TEXT NOT NULL,
+  description TEXT,
+  priority SMALLINT NOT NULL DEFAULT 3 CHECK (priority BETWEEN 1 AND 4),
+  status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'done')),
+  all_day BOOLEAN NOT NULL DEFAULT false,
+  start_at TIMESTAMPTZ,
+  end_at TIMESTAMPTZ,
+  due_at TIMESTAMPTZ,
+  tags TEXT[] NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (end_at IS NULL OR start_at IS NULL OR end_at >= start_at),
+  CHECK (kind <> 'event' OR start_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_plans_user_id ON plans(user_id);
+CREATE INDEX IF NOT EXISTS idx_plans_user_start ON plans(user_id, start_at);
+CREATE INDEX IF NOT EXISTS idx_plans_user_due ON plans(user_id, due_at);
