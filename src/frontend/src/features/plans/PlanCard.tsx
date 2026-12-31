@@ -11,6 +11,7 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
+import { usePresenceValue } from "../../components/Motion";
 import type { PlanItem } from "../../lib/types";
 import {
   addDays,
@@ -48,6 +49,7 @@ export function PlanCard({
   const [menuPos, setMenuPos] = useState<{ top: number; left: number; pickingDate: boolean } | null>(
     null
   );
+  const { value: renderedMenu, isExiting: menuExiting } = usePresenceValue(menuPos, 180);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -198,14 +200,16 @@ export function PlanCard({
         )}
       </article>
 
-      {menuPos && (
+      {renderedMenu && (
         <div
           ref={menuRef}
-          style={{ top: menuPos.top, left: menuPos.left }}
-          className="glass-surface animate-rise-in fixed z-50 w-[236px] rounded-2xl p-1.5 shadow-2xl"
+          style={{ top: renderedMenu.top, left: renderedMenu.left }}
+          className={`glass-surface fixed z-50 w-[236px] rounded-2xl p-1.5 shadow-2xl ${
+            menuExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
+          }`}
           onClick={(e) => e.stopPropagation()}
         >
-          {menuPos.pickingDate ? (
+          {renderedMenu.pickingDate ? (
             <div className="p-1">
               <div className="mb-1 flex items-center justify-between px-1">
                 <span className="text-xs font-semibold text-slate-800">Chọn ngày</span>

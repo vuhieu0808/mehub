@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Clock, X } from "lucide-react";
+import { AnimatedPanel } from "../../components/Motion";
 import { buildMonthGrid, formatMonthTitle, fromLocalDateKey, toLocalDateKey } from "./dateUtils";
 
 interface SelectOption<T extends string> {
@@ -47,31 +48,32 @@ export function GlassSelect<T extends string>({
         />
       </button>
 
-      {open && (
-        <div className="glass-surface absolute right-0 left-0 z-50 mt-1.5 max-h-56 overflow-y-auto rounded-2xl p-1.5 shadow-xl">
-          {options.map((opt) => {
-            const active = opt.value === value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                }}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm transition ${
-                  active
-                    ? "bg-slate-900 font-semibold text-white"
-                    : "text-slate-800 hover:bg-white/65"
-                }`}
-              >
-                <span className="truncate">{opt.label}</span>
-                {active && <Check className="h-3.5 w-3.5 shrink-0" />}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <AnimatedPanel
+        open={open}
+        className="glass-surface absolute right-0 left-0 z-50 mt-1.5 max-h-56 overflow-y-auto rounded-2xl p-1.5 shadow-xl"
+      >
+        {options.map((opt) => {
+          const active = opt.value === value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => {
+                onChange(opt.value);
+                setOpen(false);
+              }}
+              className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm transition ${
+                active
+                  ? "bg-slate-900 font-semibold text-white"
+                  : "text-slate-800 hover:bg-white/65"
+              }`}
+            >
+              <span className="truncate">{opt.label}</span>
+              {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+            </button>
+          );
+        })}
+      </AnimatedPanel>
     </div>
   );
 }
@@ -241,72 +243,73 @@ export function GlassTimePicker({
         )}
       </button>
 
-      {open && !disabled && (
-        <div className="glass-surface absolute right-0 z-50 mt-1.5 w-[184px] rounded-2xl p-2 shadow-xl">
-          <div className="grid grid-cols-2 gap-1.5">
-            <div className="max-h-44 overflow-y-auto pr-0.5">
-              <p className="mb-1 text-center text-[10px] font-semibold text-slate-500">Giờ</p>
-              <div className="space-y-0.5">
-                {HOURS.map((h) => (
-                  <button
-                    key={h}
-                    type="button"
-                    onClick={() => onChange(`${h}:${selMin}`)}
-                    className={`w-full rounded-lg py-1 text-xs font-medium transition ${
-                      selHour === h && value
-                        ? "bg-slate-900 text-white"
-                        : "text-slate-800 hover:bg-white/70"
-                    }`}
-                  >
-                    {h}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="max-h-44 overflow-y-auto pr-0.5">
-              <p className="mb-1 text-center text-[10px] font-semibold text-slate-500">Phút</p>
-              <div className="space-y-0.5">
-                {MINUTES.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => {
-                      onChange(`${selHour}:${m}`);
-                      setOpen(false);
-                    }}
-                    className={`w-full rounded-lg py-1 text-xs font-medium transition ${
-                      selMin === m && value
-                        ? "bg-slate-900 text-white"
-                        : "text-slate-800 hover:bg-white/70"
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
+      <AnimatedPanel
+        open={open && !disabled}
+        className="glass-surface absolute right-0 z-50 mt-1.5 w-[184px] rounded-2xl p-2 shadow-xl"
+      >
+        <div className="grid grid-cols-2 gap-1.5">
+          <div className="max-h-44 overflow-y-auto pr-0.5">
+            <p className="mb-1 text-center text-[10px] font-semibold text-slate-500">Giờ</p>
+            <div className="space-y-0.5">
+              {HOURS.map((h) => (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => onChange(`${h}:${selMin}`)}
+                  className={`w-full rounded-lg py-1 text-xs font-medium transition ${
+                    selHour === h && value
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-800 hover:bg-white/70"
+                  }`}
+                >
+                  {h}
+                </button>
+              ))}
             </div>
           </div>
-          <div className="mt-2 flex items-center justify-between border-t border-slate-900/10 pt-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                onChange("");
-                setOpen(false);
-              }}
-              className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-white/60"
-            >
-              Cả ngày
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white"
-            >
-              Xong
-            </button>
+          <div className="max-h-44 overflow-y-auto pr-0.5">
+            <p className="mb-1 text-center text-[10px] font-semibold text-slate-500">Phút</p>
+            <div className="space-y-0.5">
+              {MINUTES.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    onChange(`${selHour}:${m}`);
+                    setOpen(false);
+                  }}
+                  className={`w-full rounded-lg py-1 text-xs font-medium transition ${
+                    selMin === m && value
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-800 hover:bg-white/70"
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-      )}
+        <div className="mt-2 flex items-center justify-between border-t border-slate-900/10 pt-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              onChange("");
+              setOpen(false);
+            }}
+            className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-white/60"
+          >
+            Cả ngày
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white"
+          >
+            Xong
+          </button>
+        </div>
+      </AnimatedPanel>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { usePresenceValue } from "../../components/Motion";
 import type { PlanItem } from "../../lib/types";
 import {
   addDays,
@@ -127,6 +128,8 @@ export function PlansSidebar({
   const groupRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [colorPopover, setColorPopover] = useState<ColorPopoverState | null>(null);
+  const { value: renderedMenu, isExiting: menuExiting } = usePresenceValue(menu, 180);
+  const { value: renderedColor, isExiting: colorExiting } = usePresenceValue(colorPopover, 180);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const colorRef = useRef<HTMLDivElement | null>(null);
 
@@ -490,7 +493,7 @@ export function PlansSidebar({
         </div>
 
         {sidebarTab === "backlog" ? (
-          <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
+          <div key="tab-backlog" className="animate-rise-in mt-3 flex min-h-0 flex-1 flex-col gap-3">
             {addingGroup ? (
               <form onSubmit={handleAddGroupSubmit} className="flex items-center gap-1.5">
                 <input
@@ -700,7 +703,7 @@ export function PlansSidebar({
             </div>
           </div>
         ) : (
-          <div className="mt-4 space-y-2.5">
+          <div key="tab-reminder" className="animate-rise-in mt-4 space-y-2.5">
             {renderReminderSection("overdue", "Quá hạn", "bg-rose-400", buckets.overdue, yesterdayKey)}
             {renderReminderSection("today", "Hôm nay", "bg-sky-600", buckets.today, todayKey)}
             {renderReminderSection("important", "Quan trọng", "bg-amber-400", buckets.important)}
@@ -751,11 +754,13 @@ export function PlansSidebar({
       })()}
 
       {/* Color picker popover */}
-      {colorPopover && (
+      {renderedColor && (
         <div
           ref={colorRef}
-          style={{ top: colorPopover.top, left: colorPopover.left }}
-          className="glass-surface animate-rise-in fixed z-50 w-[176px] rounded-2xl p-2.5 shadow-2xl"
+          style={{ top: renderedColor.top, left: renderedColor.left }}
+          className={`glass-surface fixed z-50 w-[176px] rounded-2xl p-2.5 shadow-2xl ${
+            colorExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
+          }`}
         >
           <p className="mb-2 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
             Chọn màu nhóm
@@ -768,7 +773,7 @@ export function PlansSidebar({
                 aria-label={c.label}
                 title={c.label}
                 onClick={() => {
-                  onChangeGroupColor(colorPopover.groupId, c.key);
+                  onChangeGroupColor(renderedColor.groupId, c.key);
                   setColorPopover(null);
                 }}
                 className={`h-7 w-7 rounded-full ring-2 ring-white/80 transition hover:scale-110 ${c.key}`}
@@ -779,13 +784,15 @@ export function PlansSidebar({
       )}
 
       {/* Fixed-position floating action menu */}
-      {menu && (
+      {renderedMenu && (
         <div
           ref={menuRef}
-          style={{ top: menu.top, left: menu.left }}
-          className="glass-surface animate-rise-in fixed z-50 w-[236px] rounded-2xl p-1.5 shadow-2xl"
+          style={{ top: renderedMenu.top, left: renderedMenu.left }}
+          className={`glass-surface fixed z-50 w-[236px] rounded-2xl p-1.5 shadow-2xl ${
+            menuExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
+          }`}
         >
-          {menu.pickingDate ? (
+          {renderedMenu.pickingDate ? (
             <div className="p-1">
               <div className="mb-1 flex items-center justify-between px-1">
                 <span className="text-xs font-semibold text-slate-800">Chọn ngày</span>
@@ -799,16 +806,16 @@ export function PlansSidebar({
               </div>
               <GlassDatePicker
                 value={
-                  menu.plan.dueAt
-                    ? toLocalDateKey(new Date(menu.plan.dueAt))
-                    : menu.plan.startAt
-                      ? toLocalDateKey(new Date(menu.plan.startAt))
+                  renderedMenu.plan.dueAt
+                    ? toLocalDateKey(new Date(renderedMenu.plan.dueAt))
+                    : renderedMenu.plan.startAt
+                      ? toLocalDateKey(new Date(renderedMenu.plan.startAt))
                       : todayKey
                 }
                 onChange={(key) => {
                   const chosen = fromLocalDateKey(key);
                   if (!Number.isNaN(chosen.getTime())) {
-                    onMoveToDate(menu.plan, key);
+                    onMoveToDate(renderedMenu.plan, key);
                   }
                   setMenu(null);
                 }}
@@ -819,21 +826,21 @@ export function PlansSidebar({
               <button
                 type="button"
                 onClick={() => {
-                  onMoveToDate(menu.plan, todayKey);
+                  onMoveToDate(renderedMenu.plan, todayKey);
                   setMenu(null);
                 }}
                 className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
               >
                 <ArrowRight className="h-4 w-4 text-slate-600" />
                 <span>
-                  {menu.mode === "backlog" ? "Thêm vào lịch hôm nay" : "Chuyển sang hôm nay"}
+                  {renderedMenu.mode === "backlog" ? "Thêm vào lịch hôm nay" : "Chuyển sang hôm nay"}
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => {
-                  onMoveToDate(menu.plan, tomorrowKey);
+                  onMoveToDate(renderedMenu.plan, tomorrowKey);
                   setMenu(null);
                 }}
                 className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
@@ -853,11 +860,11 @@ export function PlansSidebar({
                 <span>Chuyển sang ngày khác</span>
               </button>
 
-              {menu.mode === "reminder" && menu.plan.kind === "task" && (
+              {renderedMenu.mode === "reminder" && renderedMenu.plan.kind === "task" && (
                 <button
                   type="button"
                   onClick={() => {
-                    onMoveToDate(menu.plan, null);
+                    onMoveToDate(renderedMenu.plan, null);
                     setMenu(null);
                   }}
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
@@ -872,13 +879,13 @@ export function PlansSidebar({
               <button
                 type="button"
                 onClick={() => {
-                  onDelete(menu.plan);
+                  onDelete(renderedMenu.plan);
                   setMenu(null);
                 }}
                 className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left font-semibold text-rose-600 transition hover:bg-rose-500/12"
               >
                 <Trash2 className="h-4 w-4" />
-                <span>{menu.mode === "backlog" ? "Xoá công việc" : "Xoá lời nhắc"}</span>
+                <span>{renderedMenu.mode === "backlog" ? "Xoá công việc" : "Xoá lời nhắc"}</span>
               </button>
             </div>
           )}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Eye, Loader2, Plus, Search, X } from "lucide-react";
+import { AnimatedPanel } from "../../components/Motion";
 import { ApiError, apiFetch } from "../../lib/api";
 import type { PlanItem, PlanKind, PlanPriority } from "../../lib/types";
 import {
@@ -479,55 +480,56 @@ export function PlansView() {
                   <ChevronRight className="h-4 w-4" />
                 </button>
 
-                {monthPickerOpen && (
-                  <div className="glass-surface animate-rise-in absolute top-full left-1/2 z-50 mt-2 w-[264px] -translate-x-1/2 rounded-[24px] p-4 shadow-2xl">
-                    <div className="mb-3 flex items-center justify-between">
-                      <button
-                        type="button"
-                        onClick={() => setPickerYear((y) => y - 1)}
-                        aria-label="Năm trước"
-                        className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition hover:bg-white/65"
-                      >
-                        <ChevronLeft className="h-4 w-4" />
-                      </button>
-                      <span className="text-sm font-bold text-slate-900">{pickerYear}</span>
-                      <button
-                        type="button"
-                        onClick={() => setPickerYear((y) => y + 1)}
-                        aria-label="Năm sau"
-                        className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition hover:bg-white/65"
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {Array.from({ length: 12 }, (_, m) => {
-                        const active = pickerYear === year && m === monthIndex;
-                        return (
-                          <button
-                            key={m}
-                            type="button"
-                            onClick={() => {
-                              setYear(pickerYear);
-                              setMonthIndex(m);
-                              setSelectedDateKey((prev) =>
-                                pickDateForMonth(pickerYear, m, prev)
-                              );
-                              setMonthPickerOpen(false);
-                            }}
-                            className={`rounded-xl py-2 text-xs font-semibold transition ${
-                              active
-                                ? "bg-slate-900 text-white shadow-sm"
-                                : "text-slate-800 hover:bg-white/70"
-                            }`}
-                          >
-                            Tháng {m + 1}
-                          </button>
-                        );
-                      })}
-                    </div>
+                <AnimatedPanel
+                  open={monthPickerOpen}
+                  className="glass-surface absolute top-full left-1/2 z-50 mt-2 w-[264px] -translate-x-1/2 rounded-[24px] p-4 shadow-2xl"
+                >
+                  <div className="mb-3 flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => setPickerYear((y) => y - 1)}
+                      aria-label="Năm trước"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition hover:bg-white/65"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <span className="text-sm font-bold text-slate-900">{pickerYear}</span>
+                    <button
+                      type="button"
+                      onClick={() => setPickerYear((y) => y + 1)}
+                      aria-label="Năm sau"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition hover:bg-white/65"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
                   </div>
-                )}
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {Array.from({ length: 12 }, (_, m) => {
+                      const active = pickerYear === year && m === monthIndex;
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => {
+                            setYear(pickerYear);
+                            setMonthIndex(m);
+                            setSelectedDateKey((prev) =>
+                              pickDateForMonth(pickerYear, m, prev)
+                            );
+                            setMonthPickerOpen(false);
+                          }}
+                          className={`rounded-xl py-2 text-xs font-semibold transition ${
+                            active
+                              ? "bg-slate-900 text-white shadow-sm"
+                              : "text-slate-800 hover:bg-white/70"
+                          }`}
+                        >
+                          Tháng {m + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </AnimatedPanel>
               </div>
 
               <button
@@ -563,75 +565,76 @@ export function PlansView() {
             </div>
           </div>
 
-          {(showFilters || hasSecondaryFilters) && (
-            <div className="glass-surface space-y-2.5 rounded-2xl p-3">
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Tìm kế hoạch theo tiêu đề hoặc mô tả…"
-                  className="glass-control w-full rounded-full py-1.5 pr-9 pl-10 text-xs text-slate-900 placeholder:text-slate-500 outline-none"
-                />
-                {query && (
-                  <button
-                    type="button"
-                    onClick={() => setQuery("")}
-                    aria-label="Xóa từ khóa"
-                    className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500 hover:text-slate-800"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    ["all", "Mọi loại"],
-                    ["task", "Công việc"],
-                    ["event", "Sự kiện"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setKindFilter(key)}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                      kindFilter === key ? "glass-pill-active" : "glass-control text-slate-700"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-                {allGroups.map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => setTagFilter((prev) => (prev === tag ? null : tag))}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                      tagFilter === tag ? "glass-pill-active" : "glass-control text-slate-700"
-                    }`}
-                  >
-                    #{tag}
-                  </button>
-                ))}
-                {hasSecondaryFilters && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuery("");
-                      setKindFilter("all");
-                      setTagFilter(null);
-                    }}
-                    className="ml-auto text-xs font-semibold text-sky-700 hover:underline"
-                  >
-                    Đặt lại
-                  </button>
-                )}
-              </div>
+          <AnimatedPanel
+            open={showFilters || hasSecondaryFilters}
+            className="glass-surface space-y-2.5 rounded-2xl p-3"
+          >
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Tìm kế hoạch theo tiêu đề hoặc mô tả…"
+                className="glass-control w-full rounded-full py-1.5 pr-9 pl-10 text-xs text-slate-900 placeholder:text-slate-500 outline-none"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="Xóa từ khóa"
+                  className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
-          )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ["all", "Mọi loại"],
+                  ["task", "Công việc"],
+                  ["event", "Sự kiện"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setKindFilter(key)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                    kindFilter === key ? "glass-pill-active" : "glass-control text-slate-700"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              {allGroups.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setTagFilter((prev) => (prev === tag ? null : tag))}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                    tagFilter === tag ? "glass-pill-active" : "glass-control text-slate-700"
+                  }`}
+                >
+                  #{tag}
+                </button>
+              ))}
+              {hasSecondaryFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setKindFilter("all");
+                    setTagFilter(null);
+                  }}
+                  className="ml-auto text-xs font-semibold text-sky-700 hover:underline"
+                >
+                  Đặt lại
+                </button>
+              )}
+            </div>
+          </AnimatedPanel>
 
           {error && (
             <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-500/25 bg-rose-500/12 px-4 py-2.5 text-xs font-medium text-rose-700">
@@ -654,28 +657,32 @@ export function PlansView() {
               <span>Đang tải kế hoạch…</span>
             </div>
           ) : mode === "timeline" ? (
-            <PlansTimeline
-              year={year}
-              monthIndex={monthIndex}
-              plans={filteredPlans}
-              focusBucket="all"
-              onToggleDone={(p) => void handleToggleDone(p)}
-              onToggleStar={(p) => void handleToggleStar(p)}
-              onMoveToDate={(p, key) => void handleMoveToDate(p, key)}
-              onEdit={openEditModal}
-              onDelete={(p) => void handleDelete(p)}
-              onQuickAdd={(dateKey) => openCreateModal(dateKey)}
-            />
+            <div key="mode-timeline" className="animate-rise-in">
+              <PlansTimeline
+                year={year}
+                monthIndex={monthIndex}
+                plans={filteredPlans}
+                focusBucket="all"
+                onToggleDone={(p) => void handleToggleDone(p)}
+                onToggleStar={(p) => void handleToggleStar(p)}
+                onMoveToDate={(p, key) => void handleMoveToDate(p, key)}
+                onEdit={openEditModal}
+                onDelete={(p) => void handleDelete(p)}
+                onQuickAdd={(dateKey) => openCreateModal(dateKey)}
+              />
+            </div>
           ) : (
-            <PlansMonthGrid
-              year={year}
-              monthIndex={monthIndex}
-              selectedDateKey={selectedDateKey}
-              plans={filteredPlans}
-              onSelectDate={setSelectedDateKey}
-              onEdit={openEditModal}
-              onQuickAdd={(dateKey) => openCreateModal(dateKey)}
-            />
+            <div key="mode-month" className="animate-rise-in lg:h-full">
+              <PlansMonthGrid
+                year={year}
+                monthIndex={monthIndex}
+                selectedDateKey={selectedDateKey}
+                plans={filteredPlans}
+                onSelectDate={setSelectedDateKey}
+                onEdit={openEditModal}
+                onQuickAdd={(dateKey) => openCreateModal(dateKey)}
+              />
+            </div>
           )}
         </div>
       </div>

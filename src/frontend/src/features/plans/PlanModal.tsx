@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Check, Loader2, Trash2, X } from "lucide-react";
+import { useAnimatedPresence } from "../../components/Motion";
 import type { PlanItem, PlanKind, PlanPriority, PlanStatus } from "../../lib/types";
 import { addDays, fromLocalDateKey, toLocalDateKey } from "./dateUtils";
 import {
@@ -135,7 +136,8 @@ export function PlanModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [open, saving, onClose]);
 
-  if (!open) return null;
+  const { shouldRender, isExiting } = useAnimatedPresence(open, 180);
+  if (!shouldRender) return null;
 
   function pickDateChoice(choice: DateChoice) {
     setDateChoice(choice);
@@ -212,7 +214,9 @@ export function PlanModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/20 p-3 backdrop-blur-sm md:items-center"
+      className={`fixed inset-0 z-40 flex items-end justify-center bg-slate-900/20 p-3 backdrop-blur-sm md:items-center ${
+        isExiting ? "animate-fade-out pointer-events-none" : "animate-fade-in"
+      }`}
       onClick={(e) => {
         if (e.target === e.currentTarget && !saving) onClose();
       }}
@@ -221,7 +225,9 @@ export function PlanModal({
         role="dialog"
         aria-modal="true"
         aria-label={initialPlan ? "Chỉnh sửa kế hoạch" : "Thêm kế hoạch"}
-        className="glass-surface max-h-[90dvh] w-full max-w-[540px] overflow-y-auto rounded-[28px] p-6"
+        className={`glass-surface max-h-[90dvh] w-full max-w-[540px] overflow-y-auto rounded-[28px] p-6 ${
+          isExiting ? "animate-drop-out" : "animate-rise-in"
+        }`}
       >
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
           {/* Header: bold inline title + close */}

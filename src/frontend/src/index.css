@@ -177,15 +177,44 @@
   background: rgba(15, 23, 42, 0.36);
 }
 
-/* Subtle bottom-up reveal animation for hover actions and menus */
+/* Subtle bottom-up reveal & top-down exit animations for menus, modals, and tabs */
 @keyframes glass-rise-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes glass-drop-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes glass-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes glass-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 
@@ -205,14 +234,29 @@
 }
 
 .animate-rise-in {
-  animation: glass-rise-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: glass-rise-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-drop-out {
+  animation: glass-drop-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.animate-fade-in {
+  animation: glass-fade-in 200ms ease both;
+}
+
+.animate-fade-out {
+  animation: glass-fade-out 180ms ease both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .hover-rise {
     transform: none;
   }
-  .animate-rise-in {
+  .animate-rise-in,
+  .animate-drop-out,
+  .animate-fade-in,
+  .animate-fade-out {
     animation: none;
   }
 }

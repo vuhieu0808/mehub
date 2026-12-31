@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Plus, X } from "lucide-react";
+import { usePresenceValue } from "../../components/Motion";
 import type { PlanItem } from "../../lib/types";
 import {
   buildMonthGrid,
@@ -55,6 +56,7 @@ export function PlansMonthGrid({
 }: PlansMonthGridProps) {
   const cells = useMemo(() => buildMonthGrid(year, monthIndex), [year, monthIndex]);
   const [overflow, setOverflow] = useState<OverflowPopoverState | null>(null);
+  const { value: renderedOverflow, isExiting: overflowExiting } = usePresenceValue(overflow, 180);
   const popRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -229,15 +231,17 @@ export function PlansMonthGrid({
         </div>
       </div>
 
-      {/* Overflow day items popover matching reference screenshot */}
-      {overflow && (() => {
-        const heading = formatDayShortHeading(overflow.date);
+      {/* Overflow day items popover with rise-in / drop-out */}
+      {renderedOverflow && (() => {
+        const heading = formatDayShortHeading(renderedOverflow.date);
         return (
           <div
             ref={popRef}
-            style={{ top: overflow.top, left: overflow.left }}
+            style={{ top: renderedOverflow.top, left: renderedOverflow.left }}
             onMouseLeave={() => setOverflow(null)}
-            className="glass-surface animate-rise-in fixed z-50 w-[280px] rounded-[22px] p-4 shadow-2xl"
+            className={`glass-surface fixed z-50 w-[280px] rounded-[22px] p-4 shadow-2xl ${
+              overflowExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
+            }`}
           >
             <div className="mb-3 flex items-start justify-between gap-2">
               <div>
@@ -257,7 +261,7 @@ export function PlansMonthGrid({
             </div>
 
             <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
-              {overflow.items.map((p) => {
+              {renderedOverflow.items.map((p) => {
                 const isDone = p.status === "done";
                 return (
                   <button
