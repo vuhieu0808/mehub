@@ -203,13 +203,14 @@ export function PlansView() {
     updateGroups(savedGroups.map((g) => (g.id === groupId ? { ...g, color } : g)));
   }
 
-  function handleReorderGroups(fromId: string, toId: string) {
+  function handleReorderGroups(fromId: string, toIndex: number) {
     const fromIdx = savedGroups.findIndex((g) => g.id === fromId);
-    const toIdx = savedGroups.findIndex((g) => g.id === toId);
-    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+    if (fromIdx === -1) return;
+    const clamped = Math.max(0, Math.min(toIndex, savedGroups.length - 1));
+    if (fromIdx === clamped) return;
     const next = [...savedGroups];
     const [moved] = next.splice(fromIdx, 1);
-    next.splice(toIdx, 0, moved);
+    next.splice(clamped, 0, moved);
     updateGroups(next);
   }
 
@@ -425,7 +426,7 @@ export function PlansView() {
           </h2>
 
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="glass-chrome inline-flex items-center gap-1 rounded-full p-1">
+            <div className="glass-chrome isolate transform-gpu inline-flex items-center gap-1 rounded-full p-1">
               <button
                 type="button"
                 onClick={() => setMode("timeline")}

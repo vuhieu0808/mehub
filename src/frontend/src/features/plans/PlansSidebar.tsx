@@ -52,7 +52,7 @@ interface PlansSidebarProps {
   onRenameGroup: (groupId: string, oldName: string, newName: string) => void;
   onDeleteGroup: (groupId: string, name: string) => void;
   onChangeGroupColor: (groupId: string, color: string) => void;
-  onReorderGroups: (fromId: string, toId: string) => void;
+  onReorderGroups: (fromId: string, toIndex: number) => void;
   onQuickAdd: (dateKey?: string, group?: string | null) => void;
   onEdit: (plan: PlanItem) => void;
   onToggleDone: (plan: PlanItem) => void;
@@ -210,13 +210,8 @@ export function PlansSidebar({
     function handlePointerUp(e: PointerEvent) {
       if (e.pointerId !== activeDrag.pointerId) return;
       setDrag((current) => {
-        if (current) {
-          const others = backlogGroups.filter((g) => g.id !== current.groupId);
-          if (current.targetIndex < others.length) {
-            onReorderGroups(current.groupId, others[current.targetIndex].id);
-          } else if (others.length > 0 && current.originIndex !== backlogGroups.length - 1) {
-            onReorderGroups(current.groupId, others[others.length - 1].id);
-          }
+        if (current && current.targetIndex !== current.originIndex) {
+          onReorderGroups(current.groupId, current.targetIndex);
         }
         return null;
       });
