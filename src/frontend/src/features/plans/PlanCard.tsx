@@ -1,6 +1,25 @@
-import { AlertCircle, CalendarClock, Check, Clock, Pencil, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  ArrowRight,
+  Calendar,
+  CalendarClock,
+  Check,
+  Clock,
+  History,
+  Star,
+  Trash2,
+  Undo2,
+} from "lucide-react";
 import type { PlanItem } from "../../lib/types";
-import { formatPlanWhen, isPlanOverdue } from "./dateUtils";
+import {
+  addDays,
+  formatPlanWhen,
+  fromLocalDateKey,
+  isPlanOverdue,
+  toLocalDateKey,
+} from "./dateUtils";
+import { GlassDatePicker } from "./GlassPickers";
 import { PRIORITY_META } from "./priority";
 
 interface PlanCardProps {
@@ -8,7 +27,8 @@ interface PlanCardProps {
   onToggleDone: (plan: PlanItem) => void;
   onEdit: (plan: PlanItem) => void;
   onDelete: (plan: PlanItem) => void;
-  compact?: boolean;
+  onToggleStar?: (plan: PlanItem) => void;
+  onMoveToDate?: (plan: PlanItem, dateKey: string | null) => void;
 }
 
 export function PlanCard({
@@ -16,114 +36,276 @@ export function PlanCard({
   onToggleDone,
   onEdit,
   onDelete,
-  compact = false,
+  onToggleStar,
+  onMoveToDate,
 }: PlanCardProps) {
   const meta = PRIORITY_META[plan.priority];
   const isDone = plan.status === "done";
+  const isStarred = plan.priority === 1 || plan.priority === 2;
   const overdue = isPlanOverdue(plan);
   const whenLabel = formatPlanWhen(plan);
 
-  return (
-    <article
-      className={`glass-surface group flex items-start gap-3 rounded-2xl transition ${
-        compact ? "px-3 py-2" : "px-3.5 py-3"
-      } ${meta.borderClass} ${isDone ? "opacity-55" : ""}`}
-    >
-      {plan.kind === "task" ? (
-        <button
-          type="button"
-          onClick={() => onToggleDone(plan)}
-          aria-label={
-            isDone ? `Đánh dấu chưa xong: ${plan.title}` : `Đánh dấu hoàn thành: ${plan.title}`
-          }
-          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition ${
-            isDone
-              ? "border-emerald-500 bg-emerald-500 text-white"
-              : `${meta.ringClass} bg-white/55 hover:bg-white/85`
-          }`}
-        >
-          {isDone && <Check className="h-3 w-3 stroke-[3]" />}
-        </button>
-      ) : (
-        <div
-          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${meta.badgeClass}`}
-          title="Sự kiện"
-        >
-          <Clock className="h-3 w-3" />
-        </div>
-      )}
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; pickingDate: boolean } | null>(
+    null
+  );
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <h3
-            className={`text-sm font-semibold ${
-              isDone ? "line-through text-slate-600" : "text-slate-900"
+  useEffect(() => {
+    if (!menuPos) return;
+    function onOutside(e: MouseEvent) {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuPos(null);
+    }
+    function onEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setMenuPos(null);
+    }
+    document.addEventListener("mousedown", onOutside);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [menuPos]);
+
+  const today = new Date();
+  const todayKey = toLocalDateKey(today);
+  const tomorrowKey = toLocalDateKey(addDays(today, 1));
+
+  function openMenu(e: React.MouseEvent<HTMLButtonElement>) {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuWidth = 236;
+    const estHeight = 250;
+    const left = Math.min(
+      Math.max(12, rect.right - menuWidth),
+      window.innerWidth - menuWidth - 12
+    );
+    const top =
+      rect.bottom + 8 + estHeight <= window.innerHeight
+        ? rect.bottom + 8
+        : Math.max(12, rect.top - estHeight - 8);
+    setMenuPos({ top, left, pickingDate: false });
+  }
+
+  return (
+    <>
+      <article
+        onClick={() => onEdit(plan)}
+        className={`glass-surface group flex cursor-pointer items-start gap-3 rounded-2xl px-3.5 py-3 transition hover:bg-white/70 ${meta.borderClass} ${
+          isDone ? "opacity-55" : ""
+        }`}
+      >
+        {plan.kind === "task" ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleDone(plan);
+            }}
+            aria-label={isDone ? `Đánh dấu chưa xong: ${plan.title}` : `Đánh dấu hoàn thành: ${plan.title}`}
+            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition ${
+              isDone
+                ? "border-emerald-700 bg-emerald-700 text-white"
+                : `${meta.ringClass} bg-white/55 hover:bg-white/85`
             }`}
           >
-            {plan.title}
-          </h3>
-          <span
-            className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${meta.badgeClass}`}
+            {isDone && <Check className="h-3 w-3 stroke-[3]" />}
+          </button>
+        ) : (
+          <div
+            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${meta.badgeClass}`}
+            title="Sự kiện"
           >
-            {meta.code}
-          </span>
-          {overdue && (
-            <span className="inline-flex items-center gap-0.5 rounded-full border border-rose-500/30 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-rose-700">
-              <AlertCircle className="h-2.5 w-2.5" />
-              Quá hạn
-            </span>
-          )}
-          {plan.status === "in_progress" && !isDone && (
-            <span className="inline-flex items-center rounded-full border border-sky-500/25 bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-medium leading-none text-sky-800">
-              Đang làm
-            </span>
-          )}
-        </div>
-
-        {!compact && plan.description && (
-          <p className="mt-1 line-clamp-2 text-xs text-slate-600">{plan.description}</p>
+            <Clock className="h-3 w-3" />
+          </div>
         )}
 
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-600">
-          {whenLabel && (
-            <span
-              className={`inline-flex items-center gap-1 ${
-                overdue ? "font-medium text-rose-700" : ""
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h3
+              className={`text-sm font-semibold ${
+                isDone ? "line-through text-slate-600" : "text-slate-900"
               }`}
             >
-              <CalendarClock className="h-3 w-3" />
-              {whenLabel}
-            </span>
-          )}
-          {plan.tags.map((tag) => (
+              {plan.title}
+            </h3>
             <span
-              key={tag}
-              className="rounded-full border border-white/60 bg-white/45 px-2 py-0.5 text-[10px] font-medium text-slate-700"
+              className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${meta.badgeClass}`}
             >
-              #{tag}
+              {meta.code}
             </span>
-          ))}
-        </div>
-      </div>
+            {overdue && (
+              <span className="inline-flex items-center gap-0.5 rounded-full border border-rose-500/30 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-rose-700">
+                <AlertCircle className="h-2.5 w-2.5" />
+                Quá hạn
+              </span>
+            )}
+            {plan.status === "in_progress" && !isDone && (
+              <span className="inline-flex items-center rounded-full border border-sky-500/25 bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-medium leading-none text-sky-800">
+                Đang làm
+              </span>
+            )}
+          </div>
 
-      <div className="flex shrink-0 items-center gap-1 opacity-85 transition md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
-        <button
-          type="button"
-          onClick={() => onEdit(plan)}
-          aria-label={`Sửa ${plan.title}`}
-          className="glass-control flex h-7 w-7 items-center justify-center rounded-full text-slate-700 hover:text-sky-700"
+          {plan.description && (
+            <p className="mt-1 line-clamp-2 text-xs text-slate-600">{plan.description}</p>
+          )}
+
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-600">
+            {whenLabel && (
+              <span className={`inline-flex items-center gap-1 ${overdue ? "font-medium text-rose-700" : ""}`}>
+                <CalendarClock className="h-3 w-3" />
+                {whenLabel}
+              </span>
+            )}
+            {plan.tags.map((tag) => (
+              <span
+                key={tag}
+                className="rounded-full border border-white/60 bg-white/45 px-2 py-0.5 text-[10px] font-medium text-slate-700"
+              >
+                #{tag}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Unified Star + Arrow action buttons matching Reminder sidebar */}
+        {!isDone && (
+          <div className="flex shrink-0 items-center gap-0.5">
+            {onToggleStar && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleStar(plan);
+                }}
+                aria-label={isStarred ? `Bỏ quan trọng: ${plan.title}` : `Đánh dấu quan trọng: ${plan.title}`}
+                className="flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-white/75 hover:text-amber-500"
+              >
+                <Star
+                  className={`h-4 w-4 ${isStarred ? "fill-amber-400 text-amber-500" : ""}`}
+                />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openMenu}
+              aria-label={`Tùy chọn cho ${plan.title}`}
+              className="flex h-7 w-7 items-center justify-center rounded-full text-slate-600 transition hover:bg-white/75 hover:text-slate-900"
+            >
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+      </article>
+
+      {menuPos && (
+        <div
+          ref={menuRef}
+          style={{ top: menuPos.top, left: menuPos.left }}
+          className="glass-surface animate-rise-in fixed z-50 w-[236px] rounded-2xl p-1.5 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
         >
-          <Pencil className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => onDelete(plan)}
-          aria-label={`Xóa ${plan.title}`}
-          className="glass-control flex h-7 w-7 items-center justify-center rounded-full text-slate-700 hover:text-rose-700"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
-      </div>
-    </article>
+          {menuPos.pickingDate ? (
+            <div className="p-1">
+              <div className="mb-1 flex items-center justify-between px-1">
+                <span className="text-xs font-semibold text-slate-800">Chọn ngày</span>
+                <button
+                  type="button"
+                  onClick={() => setMenuPos((prev) => (prev ? { ...prev, pickingDate: false } : null))}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-900"
+                >
+                  Quay lại
+                </button>
+              </div>
+              <GlassDatePicker
+                value={
+                  plan.dueAt
+                    ? toLocalDateKey(new Date(plan.dueAt))
+                    : plan.startAt
+                      ? toLocalDateKey(new Date(plan.startAt))
+                      : todayKey
+                }
+                onChange={(key) => {
+                  const chosen = fromLocalDateKey(key);
+                  if (!Number.isNaN(chosen.getTime()) && onMoveToDate) {
+                    onMoveToDate(plan, key);
+                  }
+                  setMenuPos(null);
+                }}
+              />
+            </div>
+          ) : (
+            <div className="space-y-0.5 text-xs font-medium text-slate-800">
+              {onMoveToDate && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onMoveToDate(plan, todayKey);
+                      setMenuPos(null);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                  >
+                    <ArrowRight className="h-4 w-4 text-slate-600" />
+                    <span>Chuyển sang hôm nay</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onMoveToDate(plan, tomorrowKey);
+                      setMenuPos(null);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                  >
+                    <History className="h-4 w-4 text-slate-600" />
+                    <span>Chuyển sang ngày mai</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMenuPos((prev) => (prev ? { ...prev, pickingDate: true } : null))
+                    }
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                  >
+                    <Calendar className="h-4 w-4 text-slate-600" />
+                    <span>Chuyển sang ngày khác</span>
+                  </button>
+
+                  {plan.kind === "task" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onMoveToDate(plan, null);
+                        setMenuPos(null);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                    >
+                      <Undo2 className="h-4 w-4 text-slate-600" />
+                      <span>Chuyển về kho công việc</span>
+                    </button>
+                  )}
+
+                  <div className="my-1 border-t border-slate-900/10" />
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  onDelete(plan);
+                  setMenuPos(null);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left font-semibold text-rose-600 transition hover:bg-rose-500/12"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span>Xoá lời nhắc</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </>
   );
 }

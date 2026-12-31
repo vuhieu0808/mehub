@@ -15,6 +15,8 @@ interface PlansTimelineProps {
   plans: PlanItem[];
   focusBucket: "all" | "overdue" | "today" | "high" | "upcoming" | "done";
   onToggleDone: (plan: PlanItem) => void;
+  onToggleStar: (plan: PlanItem) => void;
+  onMoveToDate: (plan: PlanItem, dateKey: string | null) => void;
   onEdit: (plan: PlanItem) => void;
   onDelete: (plan: PlanItem) => void;
   onQuickAdd: (dateKey?: string) => void;
@@ -34,6 +36,8 @@ export function PlansTimeline({
   plans,
   focusBucket,
   onToggleDone,
+  onToggleStar,
+  onMoveToDate,
   onEdit,
   onDelete,
   onQuickAdd,
@@ -112,6 +116,8 @@ export function PlansTimeline({
                   key={plan.id}
                   plan={plan}
                   onToggleDone={onToggleDone}
+                  onToggleStar={onToggleStar}
+                  onMoveToDate={onMoveToDate}
                   onEdit={onEdit}
                   onDelete={onDelete}
                 />
@@ -147,6 +153,8 @@ export function PlansTimeline({
                 key={plan.id}
                 plan={plan}
                 onToggleDone={onToggleDone}
+                onToggleStar={onToggleStar}
+                onMoveToDate={onMoveToDate}
                 onEdit={onEdit}
                 onDelete={onDelete}
               />
@@ -191,6 +199,8 @@ export function PlansTimeline({
                       key={plan.id}
                       plan={plan}
                       onToggleDone={onToggleDone}
+                      onToggleStar={onToggleStar}
+                      onMoveToDate={onMoveToDate}
                       onEdit={onEdit}
                       onDelete={onDelete}
                     />

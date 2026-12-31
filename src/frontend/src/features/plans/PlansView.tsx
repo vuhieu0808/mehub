@@ -660,6 +660,8 @@ export function PlansView() {
               plans={filteredPlans}
               focusBucket="all"
               onToggleDone={(p) => void handleToggleDone(p)}
+              onToggleStar={(p) => void handleToggleStar(p)}
+              onMoveToDate={(p, key) => void handleMoveToDate(p, key)}
               onEdit={openEditModal}
               onDelete={(p) => void handleDelete(p)}
               onQuickAdd={(dateKey) => openCreateModal(dateKey)}
