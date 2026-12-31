@@ -136,7 +136,10 @@ export function comparePlans(a: PlanItem, b: PlanItem): number {
   if (a.priority !== b.priority) return a.priority - b.priority;
   const ta = a.kind === "task" ? a.dueAt : a.startAt;
   const tb = b.kind === "task" ? b.dueAt : b.startAt;
-  if (ta && tb) return Date.parse(ta) - Date.parse(tb);
+  if (ta && tb) {
+    const diff = Date.parse(ta) - Date.parse(tb);
+    if (diff !== 0) return diff;
+  }
   if (ta) return -1;
   if (tb) return 1;
   return Date.parse(b.createdAt) - Date.parse(a.createdAt);
@@ -182,6 +185,12 @@ export function groupPlansForTimeline(plans: PlanItem[], now = new Date()): Time
       nextDaysMap.set(key, bucket);
     } else if (key > next7EndKey) {
       later.push(plan);
+    } else if (
+      plan.kind === "event" &&
+      plan.endAt &&
+      toLocalDateKey(new Date(plan.endAt)) >= todayKey
+    ) {
+      today.push(plan);
     } else {
       past.push(plan);
     }
