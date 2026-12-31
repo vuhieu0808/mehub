@@ -75,6 +75,19 @@ interface ColorPopoverState {
   left: number;
 }
 
+interface DragState {
+  groupId: string;
+  pointerId: number;
+  offsetX: number;
+  offsetY: number;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  originIndex: number;
+  targetIndex: number;
+}
+
 function formatShortVN(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -105,8 +118,8 @@ export function PlansSidebar({
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editingGroupName, setEditingGroupName] = useState("");
-  const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
-  const [dragOverGroupId, setDragOverGroupId] = useState<string | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const groupRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [colorPopover, setColorPopover] = useState<ColorPopoverState | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -156,6 +169,82 @@ export function PlansSidebar({
 
     return result;
   }, [allPlans, groups]);
+
+  useEffect(() => {
+    if (!drag) return;
+    const activeDrag = drag;
+
+    function handlePointerMove(e: PointerEvent) {
+      if (e.pointerId !== activeDrag.pointerId) return;
+      const ordered = backlogGroups.filter((g) => g.id !== activeDrag.groupId);
+      let nextTarget = ordered.length;
+      for (let i = 0; i < ordered.length; i++) {
+        const el = groupRefs.current[ordered[i].id];
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (e.clientY < r.top + r.height / 2) {
+          nextTarget = i;
+          break;
+        }
+      }
+      setDrag((prev) =>
+        prev
+          ? {
+              ...prev,
+              x: e.clientX - prev.offsetX,
+              y: e.clientY - prev.offsetY,
+              targetIndex: nextTarget,
+            }
+          : null
+      );
+    }
+
+    function handlePointerUp(e: PointerEvent) {
+      if (e.pointerId !== activeDrag.pointerId) return;
+      setDrag((current) => {
+        if (current) {
+          const others = backlogGroups.filter((g) => g.id !== current.groupId);
+          if (current.targetIndex < others.length) {
+            onReorderGroups(current.groupId, others[current.targetIndex].id);
+          } else if (others.length > 0 && current.originIndex !== backlogGroups.length - 1) {
+            onReorderGroups(current.groupId, others[others.length - 1].id);
+          }
+        }
+        return null;
+      });
+    }
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+    };
+  }, [drag?.pointerId, drag?.groupId, backlogGroups, onReorderGroups]);
+
+  function startGroupDrag(e: React.PointerEvent<HTMLSpanElement>, groupId: string, originIndex: number) {
+    if (e.button !== 0 || editingGroupId) return;
+    e.preventDefault();
+    const container = groupRefs.current[groupId];
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    setMenu(null);
+    setColorPopover(null);
+    setDrag({
+      groupId,
+      pointerId: e.pointerId,
+      offsetX: e.clientX - rect.left,
+      offsetY: e.clientY - rect.top,
+      width: rect.width,
+      height: rect.height,
+      x: rect.left,
+      y: rect.top,
+      originIndex,
+      targetIndex: originIndex,
+    });
+  }
 
   const buckets = useMemo(() => {
     const now = new Date();
@@ -419,182 +508,175 @@ export function PlansSidebar({
             )}
 
             <div className="space-y-3">
-              {backlogGroups.map((group) => {
-                const isOpen = expandedGroups[group.id] ?? true;
-                const isEditing = editingGroupId === group.id;
-                const isDragOver = dragOverGroupId === group.id && draggingGroupId !== group.id;
+              {(() => {
+                const others = drag
+                  ? backlogGroups.filter((g) => g.id !== drag.groupId)
+                  : backlogGroups;
+                const draggedGroup = drag
+                  ? backlogGroups.find((g) => g.id === drag.groupId) ?? null
+                  : null;
 
-                return (
-                  <div
-                    key={group.id}
-                    draggable={!isEditing}
-                    onDragStart={(e) => {
-                      setDraggingGroupId(group.id);
-                      e.dataTransfer.effectAllowed = "move";
-                    }}
-                    onDragOver={(e) => {
-                      if (!draggingGroupId || draggingGroupId === group.id) return;
-                      e.preventDefault();
-                      setDragOverGroupId(group.id);
-                    }}
-                    onDragLeave={() => {
-                      if (dragOverGroupId === group.id) setDragOverGroupId(null);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      if (draggingGroupId && draggingGroupId !== group.id) {
-                        onReorderGroups(draggingGroupId, group.id);
-                      }
-                      setDraggingGroupId(null);
-                      setDragOverGroupId(null);
-                    }}
-                    onDragEnd={() => {
-                      setDraggingGroupId(null);
-                      setDragOverGroupId(null);
-                    }}
-                    className={`group/grp space-y-1.5 rounded-2xl p-1 transition-all duration-200 ${
-                      isDragOver
-                        ? "bg-white/35 ring-2 ring-sky-500/60"
-                        : ""
-                    } ${
-                      draggingGroupId === group.id
-                        ? "scale-[1.02] bg-white/45 opacity-75 shadow-lg ring-1 ring-slate-900/15"
-                        : ""
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1 px-1 py-0.5">
-                      {/* Expand / collapse chevron */}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedGroups((prev) => ({
-                            ...prev,
-                            [group.id]: !(prev[group.id] ?? true),
-                          }))
-                        }
-                        aria-expanded={isOpen}
-                        aria-label={isOpen ? `Thu gọn ${group.name}` : `Mở rộng ${group.name}`}
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-white/60 hover:text-slate-900"
-                      >
-                        <ChevronDown
-                          className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                            isOpen ? "rotate-0" : "-rotate-90"
-                          }`}
-                        />
-                      </button>
-
-                      {/* Clickable color dot */}
-                      <button
-                        type="button"
-                        onClick={(e) => openColorPicker(e, group.id)}
-                        title="Đổi màu nhóm"
-                        aria-label={`Đổi màu nhóm ${group.name}`}
-                        className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/80 transition hover:scale-125 ${group.color}`}
+                const rendered: React.ReactNode[] = [];
+                for (let i = 0; i <= others.length; i++) {
+                  if (drag && draggedGroup && i === drag.targetIndex) {
+                    rendered.push(
+                      <div
+                        key="__drop-preview__"
+                        style={{ height: Math.max(36, Math.min(drag.height, 140)) }}
+                        className="rounded-2xl border-2 border-dashed border-sky-500/55 bg-sky-500/10 transition-all duration-150"
                       />
+                    );
+                  }
+                  const group = others[i];
+                  if (!group) continue;
+                  const originalIdx = backlogGroups.findIndex((g) => g.id === group.id);
+                  const isOpen = expandedGroups[group.id] ?? true;
+                  const isEditing = editingGroupId === group.id;
 
-                      {isEditing ? (
-                        <div className="flex min-w-0 flex-1 items-center gap-1">
-                          <input
-                            type="text"
-                            value={editingGroupName}
-                            onChange={(e) => setEditingGroupName(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                commitEditGroup(group);
-                              } else if (e.key === "Escape") {
-                                setEditingGroupId(null);
-                              }
-                            }}
-                            onBlur={() => commitEditGroup(group)}
-                            autoFocus
-                            className="min-w-0 flex-1 rounded-lg border border-white/70 bg-white/75 px-2 py-0.5 text-xs font-semibold text-slate-900 outline-none"
+                  rendered.push(
+                    <div
+                      key={group.id}
+                      ref={(el) => {
+                        groupRefs.current[group.id] = el;
+                      }}
+                      className="group/grp space-y-1.5 rounded-2xl p-1 transition-all duration-200"
+                    >
+                      <div className="flex items-center justify-between gap-1 px-1 py-0.5">
+                        {/* Expand / collapse chevron */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedGroups((prev) => ({
+                              ...prev,
+                              [group.id]: !(prev[group.id] ?? true),
+                            }))
+                          }
+                          aria-expanded={isOpen}
+                          aria-label={isOpen ? `Thu gọn ${group.name}` : `Mở rộng ${group.name}`}
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-white/60 hover:text-slate-900"
+                        >
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                              isOpen ? "rotate-0" : "-rotate-90"
+                            }`}
                           />
-                          <button
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              onDeleteGroup(group.id, group.name);
-                              setEditingGroupId(null);
-                            }}
-                            title={`Xóa nhóm ${group.name}`}
-                            aria-label={`Xóa nhóm ${group.name}`}
-                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-rose-700 transition hover:bg-rose-500/25"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => startEditGroup(group)}
-                            title="Bấm để đổi tên hoặc xóa nhóm"
-                            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                          >
-                            <span className="truncate text-xs font-semibold text-slate-900 hover:text-sky-800">
-                              {group.name}
-                            </span>
-                            <span className="shrink-0 text-xs font-medium text-slate-600">
-                              • {group.items.length}
-                            </span>
-                          </button>
+                        </button>
 
-                          <div className="flex shrink-0 items-center gap-0.5">
-                            {/* Subtle drag handle */}
-                            <span
-                              title="Kéo để sắp xếp"
-                              className="cursor-grab rounded-full p-0.5 text-slate-500/75 transition hover:scale-110 hover:bg-white/60 hover:text-slate-900 active:scale-95 active:cursor-grabbing"
-                            >
-                              <GripVertical className="h-3.5 w-3.5" />
-                            </span>
-                          </div>
-                        </>
-                      )}
-                    </div>
+                        {/* Clickable color dot */}
+                        <button
+                          type="button"
+                          onClick={(e) => openColorPicker(e, group.id)}
+                          title="Đổi màu nhóm"
+                          aria-label={`Đổi màu nhóm ${group.name}`}
+                          className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/80 transition hover:scale-125 ${group.color}`}
+                        />
 
-                    {/* Reveal bottom-up "+ Thêm task" row on hover */}
-                    {!isEditing && (
-                      <div className="grid grid-rows-[0fr] transition-all duration-200 group-hover/grp:grid-rows-[1fr]">
-                        <div className="overflow-hidden">
-                          <button
-                            type="button"
-                            onClick={() => onQuickAdd("", group.name)}
-                            className="mt-0.5 ml-6 inline-flex translate-y-1.5 items-center gap-1 rounded-full border border-white/65 bg-white/55 px-2.5 py-1 text-[11px] font-semibold text-slate-800 opacity-0 transition-all duration-200 hover:bg-white/85 group-hover/grp:translate-y-0 group-hover/grp:opacity-100"
-                          >
-                            <Plus className="h-3 w-3" />
-                            <span>Thêm task</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {isOpen && group.items.length > 0 && (
-                      <div className="animate-rise-in space-y-1.5">
-                        {group.items.map((plan) => (
-                          <div
-                            key={plan.id}
-                            onClick={() => onEdit(plan)}
-                            className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-white/60 bg-white/50 px-3 py-2 transition hover:bg-white/75"
-                          >
-                            <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-900">
-                              {plan.title}
-                            </span>
+                        {isEditing ? (
+                          <div className="flex min-w-0 flex-1 items-center gap-1">
+                            <input
+                              type="text"
+                              value={editingGroupName}
+                              onChange={(e) => setEditingGroupName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  commitEditGroup(group);
+                                } else if (e.key === "Escape") {
+                                  setEditingGroupId(null);
+                                }
+                              }}
+                              onBlur={() => commitEditGroup(group)}
+                              autoFocus
+                              className="min-w-0 flex-1 rounded-lg border border-white/70 bg-white/75 px-2 py-0.5 text-xs font-semibold text-slate-900 outline-none"
+                            />
                             <button
                               type="button"
-                              onClick={(e) => openActionMenu(e, plan, "backlog")}
-                              aria-label="Lên lịch hoặc tùy chọn"
-                              className="shrink-0 rounded-full p-1 text-slate-600 transition hover:bg-white/75 hover:text-slate-900"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                onDeleteGroup(group.id, group.name);
+                                setEditingGroupId(null);
+                              }}
+                              title={`Xóa nhóm ${group.name}`}
+                              aria-label={`Xóa nhóm ${group.name}`}
+                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-rose-700 transition hover:bg-rose-500/25"
                             >
-                              <ArrowRight className="h-3.5 w-3.5" />
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
-                        ))}
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => startEditGroup(group)}
+                              title="Bấm để đổi tên hoặc xóa nhóm"
+                              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                            >
+                              <span className="truncate text-xs font-semibold text-slate-900 hover:text-sky-800">
+                                {group.name}
+                              </span>
+                              <span className="shrink-0 text-xs font-medium text-slate-600">
+                                • {group.items.length}
+                              </span>
+                            </button>
+
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              {/* Pointer drag handle */}
+                              <span
+                                title="Kéo để sắp xếp"
+                                onPointerDown={(e) => startGroupDrag(e, group.id, originalIdx)}
+                                className="cursor-grab touch-none rounded-full p-0.5 text-slate-500/75 transition hover:scale-110 hover:bg-white/60 hover:text-slate-900 active:scale-95 active:cursor-grabbing"
+                              >
+                                <GripVertical className="h-3.5 w-3.5" />
+                              </span>
+                            </div>
+                          </>
+                        )}
                       </div>
-                    )}
-                  </div>
-                );
-              })}
+
+                      {/* Plain borderless text reveal from bottom on hover */}
+                      {!isEditing && (
+                        <div className="grid grid-rows-[0fr] transition-all duration-200 group-hover/grp:grid-rows-[1fr]">
+                          <div className="overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() => onQuickAdd("", group.name)}
+                              className="ml-6 inline-flex translate-y-1 items-center gap-1 py-0.5 text-[11px] font-medium text-slate-600 opacity-0 transition-all duration-200 hover:text-slate-900 group-hover/grp:translate-y-0 group-hover/grp:opacity-100"
+                            >
+                              <Plus className="h-3 w-3" />
+                              <span>Thêm task</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {isOpen && group.items.length > 0 && (
+                        <div className="animate-rise-in space-y-1.5">
+                          {group.items.map((plan) => (
+                            <div
+                              key={plan.id}
+                              onClick={() => onEdit(plan)}
+                              className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-white/60 bg-white/50 px-3 py-2 transition hover:bg-white/75"
+                            >
+                              <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-900">
+                                {plan.title}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => openActionMenu(e, plan, "backlog")}
+                                aria-label="Lên lịch hoặc tùy chọn"
+                                className="shrink-0 rounded-full p-1 text-slate-600 transition hover:bg-white/75 hover:text-slate-900"
+                              >
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+                return rendered;
+              })()}
             </div>
           </div>
         ) : (
@@ -615,6 +697,46 @@ export function PlansSidebar({
           </div>
         )}
       </aside>
+
+      {/* Floating dragged group ghost following cursor */}
+      {drag && (() => {
+        const dragged = backlogGroups.find((g) => g.id === drag.groupId);
+        if (!dragged) return null;
+        return (
+          <div
+            style={{
+              position: "fixed",
+              left: 0,
+              top: 0,
+              width: drag.width,
+              transform: `translate3d(${drag.x}px, ${drag.y}px, 0) scale(1.03)`,
+              pointerEvents: "none",
+            }}
+            className="glass-surface z-[60] space-y-1.5 rounded-2xl p-2 shadow-2xl ring-1 ring-white/80"
+          >
+            <div className="flex items-center gap-1.5 px-1">
+              <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+              <span className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/80 ${dragged.color}`} />
+              <span className="truncate text-xs font-semibold text-slate-900">{dragged.name}</span>
+              <span className="text-xs font-medium text-slate-600">• {dragged.items.length}</span>
+              <GripVertical className="ml-auto h-3.5 w-3.5 text-slate-700" />
+            </div>
+            {dragged.items.slice(0, 2).map((plan) => (
+              <div
+                key={plan.id}
+                className="truncate rounded-xl border border-white/60 bg-white/55 px-3 py-1.5 text-xs font-medium text-slate-800"
+              >
+                {plan.title}
+              </div>
+            ))}
+            {dragged.items.length > 2 && (
+              <p className="px-2 text-[10px] font-medium text-slate-600">
+                +{dragged.items.length - 2} việc khác
+              </p>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Color picker popover */}
       {colorPopover && (
