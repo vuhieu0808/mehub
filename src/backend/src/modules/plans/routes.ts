@@ -7,8 +7,10 @@ const planStatusSchema = z.enum(["todo", "in_progress", "done"]);
 const isoDateSchema = z.string().datetime({ offset: true });
 
 const tagsSchema = z
-  .array(z.string().trim().min(1).max(40))
-  .max(20)
+  .array(z.string())
+  .transform((arr) => arr.map((s) => s.trim()).filter(Boolean))
+  .refine((arr) => arr.length <= 20, "Tối đa 20 thẻ")
+  .refine((arr) => arr.every((s) => s.length <= 40), "Mỗi thẻ tối đa 40 ký tự")
   .default([]);
 
 const createPlanSchema = z.object({
@@ -50,12 +52,19 @@ interface PlanRow {
   priority: number;
   status: "todo" | "in_progress" | "done";
   all_day: boolean;
-  start_at: string | null;
-  end_at: string | null;
-  due_at: string | null;
+  start_at: string | Date | null;
+  end_at: string | Date | null;
+  due_at: string | Date | null;
   tags: string[] | null;
-  created_at: string;
-  updated_at: string;
+  created_at: string | Date;
+  updated_at: string | Date;
+}
+
+function toIso(value: string | Date): string;
+function toIso(value: string | Date | null): string | null;
+function toIso(value: string | Date | null): string | null {
+  if (value === null) return null;
+  return value instanceof Date ? value.toISOString() : value;
 }
 
 function mapPlan(row: PlanRow) {
@@ -67,12 +76,12 @@ function mapPlan(row: PlanRow) {
     priority: row.priority as 1 | 2 | 3 | 4,
     status: row.status,
     allDay: row.all_day,
-    startAt: row.start_at,
-    endAt: row.end_at,
-    dueAt: row.due_at,
+    startAt: toIso(row.start_at),
+    endAt: toIso(row.end_at),
+    dueAt: toIso(row.due_at),
     tags: row.tags ?? [],
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
   };
 }
 
@@ -188,6 +197,11 @@ export function registerPlanRoutes(
         const toIdx = params.length;
         rangeBranches.push(`(kind = 'event' AND start_at <= $${toIdx})`);
         rangeBranches.push(`(kind = 'task' AND due_at IS NOT NULL AND due_at <= $${toIdx})`);
+        if (includeOverdue) {
+          rangeBranches.push(
+            `(kind = 'task' AND status <> 'done' AND due_at IS NOT NULL AND due_at < now())`
+          );
+        }
       }
       if (includeUnscheduled) {
         rangeBranches.push(`(kind = 'task' AND due_at IS NULL)`);
@@ -195,7 +209,7 @@ export function registerPlanRoutes(
       if (rangeBranches.length > 0) {
         conditions.push(`(${rangeBranches.join(" OR ")})`);
       }
-    } else if (!includeUnscheduled && query.includeUnscheduled === "false") {
+    } else if (!includeUnscheduled) {
       conditions.push(`(kind = 'event' OR due_at IS NOT NULL)`);
     }
 
@@ -263,9 +277,11 @@ export function registerPlanRoutes(
 
     const nextKind = parsed.data.kind ?? current.kind;
     const nextStartAt =
-      parsed.data.startAt !== undefined ? parsed.data.startAt : current.start_at;
-    const nextEndAt = parsed.data.endAt !== undefined ? parsed.data.endAt : current.end_at;
-    const nextDueAt = parsed.data.dueAt !== undefined ? parsed.data.dueAt : current.due_at;
+      parsed.data.startAt !== undefined ? parsed.data.startAt : toIso(current.start_at);
+    const nextEndAt =
+      parsed.data.endAt !== undefined ? parsed.data.endAt : toIso(current.end_at);
+    const nextDueAt =
+      parsed.data.dueAt !== undefined ? parsed.data.dueAt : toIso(current.due_at);
 
     const normalized = normalizeAndValidatePlan({
       kind: nextKind,

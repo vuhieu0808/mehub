@@ -19,12 +19,17 @@ interface MockPlan {
   priority: number;
   status: "todo" | "in_progress" | "done";
   all_day: boolean;
-  start_at: string | null;
-  end_at: string | null;
-  due_at: string | null;
+  start_at: Date | null;
+  end_at: Date | null;
+  due_at: Date | null;
   tags: string[];
-  created_at: string;
-  updated_at: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+function toDateOrNull(value: unknown): Date | null {
+  if (value === null || value === undefined) return null;
+  return value instanceof Date ? value : new Date(String(value));
 }
 
 function createDb(): DbClient {
@@ -43,7 +48,7 @@ function createDb(): DbClient {
       }
       if (sql.startsWith("insert into plans")) {
         const id = `30000000-0000-0000-0000-${String(plans.length + 1).padStart(12, "0")}`;
-        const now = new Date().toISOString();
+        const now = new Date();
         const row: MockPlan = {
           id,
           user_id: params[0],
@@ -53,9 +58,9 @@ function createDb(): DbClient {
           priority: Number(params[4]),
           status: params[5] as "todo" | "in_progress" | "done",
           all_day: Boolean(params[6]),
-          start_at: params[7] !== null ? String(params[7]) : null,
-          end_at: params[8] !== null ? String(params[8]) : null,
-          due_at: params[9] !== null ? String(params[9]) : null,
+          start_at: toDateOrNull(params[7]),
+          end_at: toDateOrNull(params[8]),
+          due_at: toDateOrNull(params[9]),
           tags: (params[10] as string[]) ?? [],
           created_at: now,
           updated_at: now,
@@ -122,13 +127,13 @@ function createDb(): DbClient {
           const fromMs = Date.parse(String(params[Number(bothRangeMatch[2]) - 1]));
           rows = rows.filter((p) => {
             if (p.kind === "event" && p.start_at) {
-              const s = Date.parse(p.start_at);
-              const e = Date.parse(p.end_at ?? p.start_at);
+              const s = p.start_at.getTime();
+              const e = (p.end_at ?? p.start_at).getTime();
               return s <= toMs && e >= fromMs;
             }
             if (p.kind === "task") {
               if (p.due_at) {
-                const d = Date.parse(p.due_at);
+                const d = p.due_at.getTime();
                 if (d >= fromMs && d <= toMs) return true;
                 if (includeOverdue && p.status !== "done" && d < fromMs) return true;
                 return false;
@@ -141,11 +146,11 @@ function createDb(): DbClient {
           const fromMs = Date.parse(String(params[Number(fromOnlyMatch[1]) - 1]));
           rows = rows.filter((p) => {
             if (p.kind === "event" && p.start_at) {
-              return Date.parse(p.end_at ?? p.start_at) >= fromMs;
+              return (p.end_at ?? p.start_at).getTime() >= fromMs;
             }
             if (p.kind === "task") {
               if (p.due_at) {
-                const d = Date.parse(p.due_at);
+                const d = p.due_at.getTime();
                 if (d >= fromMs) return true;
                 if (includeOverdue && p.status !== "done" && d < fromMs) return true;
                 return false;
@@ -156,12 +161,18 @@ function createDb(): DbClient {
           });
         } else if (toOnlyMatch) {
           const toMs = Date.parse(String(params[Number(toOnlyMatch[1]) - 1]));
+          const nowMs = Date.now();
           rows = rows.filter((p) => {
             if (p.kind === "event" && p.start_at) {
-              return Date.parse(p.start_at) <= toMs;
+              return p.start_at.getTime() <= toMs;
             }
             if (p.kind === "task") {
-              if (p.due_at) return Date.parse(p.due_at) <= toMs;
+              if (p.due_at) {
+                const d = p.due_at.getTime();
+                if (d <= toMs) return true;
+                if (includeOverdue && p.status !== "done" && d < nowMs) return true;
+                return false;
+              }
               return includeUnscheduled;
             }
             return false;
@@ -176,10 +187,10 @@ function createDb(): DbClient {
           if (a.priority !== b.priority) return a.priority - b.priority;
           const ta = a.due_at ?? a.start_at;
           const tb = b.due_at ?? b.start_at;
-          if (ta && tb) return ta.localeCompare(tb);
+          if (ta && tb) return ta.getTime() - tb.getTime();
           if (ta) return -1;
           if (tb) return 1;
-          return b.created_at.localeCompare(a.created_at);
+          return b.created_at.getTime() - a.created_at.getTime();
         });
         return { rows: rows as T[], rowCount: rows.length };
       }
@@ -192,11 +203,11 @@ function createDb(): DbClient {
         plan.priority = Number(params[3]);
         plan.status = params[4] as "todo" | "in_progress" | "done";
         plan.all_day = Boolean(params[5]);
-        plan.start_at = params[6] !== null ? String(params[6]) : null;
-        plan.end_at = params[7] !== null ? String(params[7]) : null;
-        plan.due_at = params[8] !== null ? String(params[8]) : null;
+        plan.start_at = toDateOrNull(params[6]);
+        plan.end_at = toDateOrNull(params[7]);
+        plan.due_at = toDateOrNull(params[8]);
         plan.tags = (params[9] as string[]) ?? [];
-        plan.updated_at = new Date().toISOString();
+        plan.updated_at = new Date();
         return { rows: [plan] as T[], rowCount: 1 };
       }
       if (sql.startsWith("delete from plans where id = $1 and user_id = $2")) {
@@ -211,7 +222,7 @@ function createDb(): DbClient {
 }
 
 describe("plans routes", () => {
-  it("validates event startAt and endAt >= startAt on POST and PATCH", async () => {
+  it("validates event startAt, millisecond-accurate endAt >= startAt on POST/PATCH, and tags normalization", async () => {
     const app = await buildApp({ db: createDb(), env });
     const tokenA = signAccessToken({ id: "u1", role: "member" }, env);
 
@@ -243,11 +254,14 @@ describe("plans routes", () => {
       payload: {
         kind: "event",
         title: "Workshop",
-        startAt: "2026-12-31T10:00:00.000Z",
+        startAt: "2026-12-31T10:00:00.500Z",
         endAt: "2026-12-31T11:00:00.000Z",
+        tags: [" work ", "", "  "],
       },
     });
     expect(validEvent.statusCode).toBe(201);
+    expect(validEvent.json().plan.tags).toEqual(["work"]);
+    expect(validEvent.json().plan.startAt).toBe("2026-12-31T10:00:00.500Z");
     const eventId = validEvent.json().plan.id;
 
     const clearStartOnPatch = await app.inject({
@@ -258,18 +272,18 @@ describe("plans routes", () => {
     });
     expect(clearStartOnPatch.statusCode).toBe(400);
 
-    const reversedOnPatch = await app.inject({
+    const sameSecondBeforeStart = await app.inject({
       method: "PATCH",
       url: `/api/plans/${eventId}`,
       headers: { authorization: `Bearer ${tokenA}` },
-      payload: { endAt: "2026-12-31T09:00:00.000Z" },
+      payload: { endAt: "2026-12-31T10:00:00.200Z" },
     });
-    expect(reversedOnPatch.statusCode).toBe(400);
+    expect(sameSecondBeforeStart.statusCode).toBe(400);
 
     await app.close();
   });
 
-  it("supports CRUD, status toggle, sorting, and user isolation", async () => {
+  it("supports CRUD, partial PATCH preserving fields, sorting, and user isolation", async () => {
     const app = await buildApp({ db: createDb(), env });
     const tokenA = signAccessToken({ id: "u1", role: "member" }, env);
     const tokenB = signAccessToken({ id: "u2", role: "member" }, env);
@@ -290,11 +304,13 @@ describe("plans routes", () => {
         kind: "task",
         title: "Urgent",
         priority: 1,
+        allDay: true,
         dueAt: "2026-12-31T12:00:00.000Z",
-        tags: ["work"],
+        tags: [" work ", "", "  "],
       },
     });
     expect(taskUrgent.statusCode).toBe(201);
+    expect(taskUrgent.json().plan.tags).toEqual(["work"]);
     const urgentId = taskUrgent.json().plan.id;
 
     const eventRes = await app.inject({
@@ -345,7 +361,13 @@ describe("plans routes", () => {
       payload: { status: "done" },
     });
     expect(patchA.statusCode).toBe(200);
-    expect(patchA.json().plan.status).toBe("done");
+    expect(patchA.json().plan).toMatchObject({
+      status: "done",
+      priority: 1,
+      allDay: true,
+      dueAt: "2026-12-31T12:00:00.000Z",
+      tags: ["work"],
+    });
 
     const sortedAfterDone = await app.inject({
       method: "GET",
@@ -375,7 +397,7 @@ describe("plans routes", () => {
     await app.close();
   });
 
-  it("filters by from/to range, includeOverdue, includeUnscheduled, and priority=1,2", async () => {
+  it("filters by from/to range, includeOverdue, includeUnscheduled, priority, kind, status=active, tag, and q", async () => {
     const app = await buildApp({ db: createDb(), env });
     const tokenA = signAccessToken({ id: "u1", role: "member" }, env);
 
@@ -390,9 +412,11 @@ describe("plans routes", () => {
     await createItem({
       kind: "task",
       title: "Overdue Open",
+      description: "Fix budget report",
       priority: 1,
       status: "todo",
       dueAt: "2026-12-20T09:00:00.000Z",
+      tags: ["finance"],
     });
     await createItem({
       kind: "task",
@@ -400,12 +424,15 @@ describe("plans routes", () => {
       priority: 1,
       status: "done",
       dueAt: "2026-12-20T09:00:00.000Z",
+      tags: ["finance"],
     });
     await createItem({
       kind: "task",
       title: "In Range P2",
       priority: 2,
+      status: "in_progress",
       dueAt: "2026-12-26T10:00:00.000Z",
+      tags: ["work"],
     });
     await createItem({
       kind: "task",
@@ -422,10 +449,32 @@ describe("plans routes", () => {
     await createItem({
       kind: "event",
       title: "Multi-day Overlap Event",
+      description: "Year-end sprint planning",
       priority: 2,
       startAt: "2026-12-23T08:00:00.000Z",
       endAt: "2026-12-27T18:00:00.000Z",
+      tags: ["work"],
     });
+
+    const defaultList = await app.inject({
+      method: "GET",
+      url: "/api/plans",
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(defaultList.statusCode).toBe(200);
+    expect(defaultList.json().plans.map((p: { title: string }) => p.title)).not.toContain(
+      "Unscheduled P3"
+    );
+
+    const withUnscheduled = await app.inject({
+      method: "GET",
+      url: "/api/plans?includeUnscheduled=true",
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(withUnscheduled.statusCode).toBe(200);
+    expect(withUnscheduled.json().plans.map((p: { title: string }) => p.title)).toContain(
+      "Unscheduled P3"
+    );
 
     const from = encodeURIComponent("2026-12-25T00:00:00.000Z");
     const to = encodeURIComponent("2026-12-31T23:59:59.000Z");
@@ -466,6 +515,59 @@ describe("plans routes", () => {
       "Overdue Open",
       "Multi-day Overlap Event",
       "In Range P2",
+    ]);
+
+    const toOnlyWithoutOverdue = await app.inject({
+      method: "GET",
+      url: `/api/plans?to=${encodeURIComponent("2026-12-21T00:00:00.000Z")}`,
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(toOnlyWithoutOverdue.statusCode).toBe(200);
+    expect(toOnlyWithoutOverdue.json().plans.map((p: { title: string }) => p.title)).toEqual([
+      "Overdue Open",
+      "Overdue Done",
+    ]);
+
+    const toOnlyWithOverdue = await app.inject({
+      method: "GET",
+      url: `/api/plans?to=${encodeURIComponent("2026-12-21T00:00:00.000Z")}&includeOverdue=true`,
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(toOnlyWithOverdue.statusCode).toBe(200);
+    expect(toOnlyWithOverdue.json().plans.map((p: { title: string }) => p.title)).toEqual([
+      "Overdue Open",
+      "In Range P2",
+      "Overdue Done",
+    ]);
+
+    const kindFilter = await app.inject({
+      method: "GET",
+      url: "/api/plans?kind=event",
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(kindFilter.statusCode).toBe(200);
+    expect(kindFilter.json().plans.map((p: { title: string }) => p.title)).toEqual([
+      "Multi-day Overlap Event",
+    ]);
+
+    const activeStatusFilter = await app.inject({
+      method: "GET",
+      url: "/api/plans?status=active&tag=finance",
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(activeStatusFilter.statusCode).toBe(200);
+    expect(activeStatusFilter.json().plans.map((p: { title: string }) => p.title)).toEqual([
+      "Overdue Open",
+    ]);
+
+    const searchFilter = await app.inject({
+      method: "GET",
+      url: "/api/plans?q=sprint&tag=work",
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(searchFilter.statusCode).toBe(200);
+    expect(searchFilter.json().plans.map((p: { title: string }) => p.title)).toEqual([
+      "Multi-day Overlap Event",
     ]);
 
     await app.close();
