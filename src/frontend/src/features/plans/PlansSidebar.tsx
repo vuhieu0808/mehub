@@ -4,7 +4,6 @@ import {
   Calendar,
   Check,
   ChevronDown,
-  ChevronUp,
   GripVertical,
   History,
   Plus,
@@ -114,8 +113,14 @@ export function PlansSidebar({
 }: PlansSidebarProps) {
   const [addingGroup, setAddingGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
-  const [doneOpen, setDoneOpen] = useState(true);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [expandedReminders, setExpandedReminders] = useState<Record<string, boolean>>({
+    overdue: true,
+    today: true,
+    important: true,
+    upcoming: true,
+    done: true,
+  });
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editingGroupName, setEditingGroupName] = useState("");
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -330,36 +335,54 @@ export function PlansSidebar({
     label: string,
     dotClass: string,
     items: PlanItem[],
-    collapsible = false,
-    isOpen = true,
-    onToggleOpen?: () => void
+    quickAddDateKey?: string
   ) {
+    const isOpen = expandedReminders[key] ?? true;
     return (
-      <div key={key} className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2">
-            <span className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/70 ${dotClass}`} />
-            <span className="text-xs font-semibold text-slate-900">{label}</span>
-            <span className="text-xs font-medium text-slate-600">• {items.length}</span>
-          </div>
-          {collapsible && (
+      <div key={key} className="group/rem space-y-1.5 rounded-2xl p-1 transition-all duration-200">
+        <div className="flex items-center justify-between gap-1 px-1 py-0.5">
+          {/* Expand / collapse chevron matching Kho công việc */}
+          <button
+            type="button"
+            onClick={() =>
+              setExpandedReminders((prev) => ({
+                ...prev,
+                [key]: !(prev[key] ?? true),
+              }))
+            }
+            aria-expanded={isOpen}
+            aria-label={isOpen ? `Thu gọn ${label}` : `Mở rộng ${label}`}
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-white/60 hover:text-slate-900"
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                isOpen ? "rotate-0" : "-rotate-90"
+              }`}
+            />
+          </button>
+
+          <span className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/70 ${dotClass}`} />
+          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-900">
+            {label}{" "}
+            <span className="font-medium text-slate-600">• {items.length}</span>
+          </span>
+
+          {quickAddDateKey !== undefined && (
             <button
               type="button"
-              onClick={onToggleOpen}
-              aria-label={isOpen ? "Thu gọn" : "Mở rộng"}
-              className="rounded-full p-0.5 text-slate-500 hover:bg-white/50 hover:text-slate-900"
+              onClick={() => onQuickAdd(quickAddDateKey || undefined)}
+              title={`Thêm vào ${label}`}
+              aria-label={`Thêm vào ${label}`}
+              className="inline-flex max-w-0 shrink-0 translate-y-1 items-center gap-0.5 overflow-hidden whitespace-nowrap text-[11px] font-medium text-slate-600 opacity-0 transition-all duration-200 hover:text-slate-900 group-hover/rem:max-w-[68px] group-hover/rem:translate-y-0 group-hover/rem:opacity-100"
             >
-              {isOpen ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
+              <Plus className="h-3 w-3 shrink-0" />
+              <span className="hidden sm:inline">Thêm</span>
             </button>
           )}
         </div>
 
         {isOpen && items.length > 0 && (
-          <div className="space-y-1.5">
+          <div className="animate-rise-in space-y-1.5">
             {items.map((plan) => {
               const isDone = plan.status === "done";
               const isStarred = plan.priority === 1 || plan.priority === 2;
@@ -619,7 +642,19 @@ export function PlansSidebar({
                               </span>
                             </button>
 
-                            <div className="flex shrink-0 items-center gap-0.5">
+                            <div className="flex shrink-0 items-center gap-1">
+                              {/* Bottom-up hover "+ Thêm" right to the left of drag handle */}
+                              <button
+                                type="button"
+                                onClick={() => onQuickAdd("", group.name)}
+                                title={`Thêm task vào ${group.name}`}
+                                aria-label={`Thêm task vào ${group.name}`}
+                                className="inline-flex max-w-0 shrink-0 translate-y-1 items-center gap-0.5 overflow-hidden whitespace-nowrap text-[11px] font-medium text-slate-600 opacity-0 transition-all duration-200 hover:text-slate-900 group-hover/grp:max-w-[72px] group-hover/grp:translate-y-0 group-hover/grp:opacity-100 focus:max-w-[72px] focus:translate-y-0 focus:opacity-100"
+                              >
+                                <Plus className="h-3 w-3 shrink-0" />
+                                <span className="hidden sm:inline">Thêm</span>
+                              </button>
+
                               {/* Pointer drag handle */}
                               <span
                                 title="Kéo để sắp xếp"
@@ -632,22 +667,6 @@ export function PlansSidebar({
                           </>
                         )}
                       </div>
-
-                      {/* Plain borderless text reveal from bottom on hover */}
-                      {!isEditing && (
-                        <div className="grid grid-rows-[0fr] transition-all duration-200 group-hover/grp:grid-rows-[1fr]">
-                          <div className="overflow-hidden">
-                            <button
-                              type="button"
-                              onClick={() => onQuickAdd("", group.name)}
-                              className="ml-6 inline-flex translate-y-1 items-center gap-1 py-0.5 text-[11px] font-medium text-slate-600 opacity-0 transition-all duration-200 hover:text-slate-900 group-hover/grp:translate-y-0 group-hover/grp:opacity-100"
-                            >
-                              <Plus className="h-3 w-3" />
-                              <span>Thêm task</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
 
                       {isOpen && group.items.length > 0 && (
                         <div className="animate-rise-in space-y-1.5">
@@ -680,20 +699,12 @@ export function PlansSidebar({
             </div>
           </div>
         ) : (
-          <div className="mt-4 space-y-4">
+          <div className="mt-4 space-y-2.5">
             {renderReminderSection("overdue", "Quá hạn", "bg-rose-400", buckets.overdue)}
-            {renderReminderSection("today", "Hôm nay", "bg-sky-600", buckets.today)}
+            {renderReminderSection("today", "Hôm nay", "bg-sky-600", buckets.today, todayKey)}
             {renderReminderSection("important", "Quan trọng", "bg-amber-400", buckets.important)}
-            {renderReminderSection("upcoming", "Sắp tới", "bg-emerald-500", buckets.upcoming)}
-            {renderReminderSection(
-              "done",
-              "Đã hoàn thành",
-              "bg-slate-400",
-              buckets.done,
-              true,
-              doneOpen,
-              () => setDoneOpen((prev) => !prev)
-            )}
+            {renderReminderSection("upcoming", "Sắp tới", "bg-emerald-500", buckets.upcoming, tomorrowKey)}
+            {renderReminderSection("done", "Đã hoàn thành", "bg-slate-400", buckets.done)}
           </div>
         )}
       </aside>
@@ -743,7 +754,7 @@ export function PlansSidebar({
         <div
           ref={colorRef}
           style={{ top: colorPopover.top, left: colorPopover.left }}
-          className="glass-surface fixed z-50 w-[176px] rounded-2xl p-2.5 shadow-2xl"
+          className="glass-surface animate-rise-in fixed z-50 w-[176px] rounded-2xl p-2.5 shadow-2xl"
         >
           <p className="mb-2 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
             Chọn màu nhóm
@@ -771,7 +782,7 @@ export function PlansSidebar({
         <div
           ref={menuRef}
           style={{ top: menu.top, left: menu.left }}
-          className="glass-surface fixed z-50 w-[236px] rounded-2xl p-1.5 shadow-2xl"
+          className="glass-surface animate-rise-in fixed z-50 w-[236px] rounded-2xl p-1.5 shadow-2xl"
         >
           {menu.pickingDate ? (
             <div className="p-1">

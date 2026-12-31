@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { Plus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Plus, X } from "lucide-react";
 import type { PlanItem } from "../../lib/types";
 import {
   buildMonthGrid,
@@ -29,6 +29,21 @@ interface PlansMonthGridProps {
   onQuickAdd: (dateKey: string) => void;
 }
 
+interface OverflowPopoverState {
+  date: Date;
+  items: PlanItem[];
+  top: number;
+  left: number;
+}
+
+function formatDayShortHeading(date: Date): { weekday: string; dateLabel: string } {
+  const weekday = new Intl.DateTimeFormat("vi-VN", { weekday: "long" }).format(date);
+  return {
+    weekday: `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}`,
+    dateLabel: `${date.getDate()}/${date.getMonth() + 1}/${date.getFullYear()}`,
+  };
+}
+
 export function PlansMonthGrid({
   year,
   monthIndex,
@@ -39,6 +54,24 @@ export function PlansMonthGrid({
   onQuickAdd,
 }: PlansMonthGridProps) {
   const cells = useMemo(() => buildMonthGrid(year, monthIndex), [year, monthIndex]);
+  const [overflow, setOverflow] = useState<OverflowPopoverState | null>(null);
+  const popRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!overflow) return;
+    function onDocDown(e: MouseEvent) {
+      if (!popRef.current?.contains(e.target as Node)) setOverflow(null);
+    }
+    function onEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setOverflow(null);
+    }
+    document.addEventListener("mousedown", onDocDown);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [overflow]);
 
   const plansByDay = useMemo(() => {
     const map = new Map<string, PlanItem[]>();
@@ -48,6 +81,23 @@ export function PlansMonthGrid({
     }
     return map;
   }, [cells, plans]);
+
+  function openOverflow(
+    e: React.MouseEvent<HTMLElement>,
+    date: Date,
+    items: PlanItem[]
+  ) {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const popW = 280;
+    const popH = 260;
+    const left = Math.min(Math.max(12, rect.left), window.innerWidth - popW - 12);
+    const top =
+      rect.bottom + 8 + popH <= window.innerHeight
+        ? rect.bottom + 8
+        : Math.max(12, rect.top - popH - 8);
+    setOverflow({ date, items, top, left });
+  }
 
   return (
     <div>
@@ -69,7 +119,7 @@ export function PlansMonthGrid({
             const isSelected = cell.key === selectedDateKey;
             const isLastCol = (idx + 1) % 7 === 0;
             const isFirstRow = idx < 7;
-            const overflowDesktop = Math.max(0, items.length - 3);
+            const overflowDesktop = Math.max(0, items.length - 2);
             const overflowMobile = Math.max(0, items.length - 4);
 
             return (
@@ -114,7 +164,7 @@ export function PlansMonthGrid({
                       onQuickAdd(cell.key);
                     }}
                     aria-label={`Thêm kế hoạch ngày ${cell.date.getDate()}/${cell.date.getMonth() + 1}`}
-                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-slate-900/15 bg-white/60 text-slate-700 opacity-70 transition hover:bg-white hover:text-slate-900 md:opacity-0 md:group-hover/cell:opacity-100 md:group-focus-within/cell:opacity-100"
+                    className="flex h-5 w-5 shrink-0 translate-y-1 items-center justify-center rounded-full border border-slate-900/15 bg-white/60 text-slate-700 opacity-70 transition-all duration-200 hover:bg-white hover:text-slate-900 md:opacity-0 md:group-hover/cell:translate-y-0 md:group-hover/cell:opacity-100 md:group-focus-within/cell:opacity-100"
                   >
                     <Plus className="h-3 w-3" />
                   </button>
@@ -141,10 +191,10 @@ export function PlansMonthGrid({
                   </div>
                 )}
 
-                {/* Desktop: compact priority chips (click to edit) */}
+                {/* Desktop: up to 2 compact priority chips + "+N mục khác" popover trigger */}
                 {items.length > 0 && (
                   <div className="mt-1.5 hidden space-y-1 md:block">
-                    {items.slice(0, 3).map((p) => (
+                    {items.slice(0, 2).map((p) => (
                       <button
                         key={p.id}
                         type="button"
@@ -152,9 +202,9 @@ export function PlansMonthGrid({
                           e.stopPropagation();
                           onEdit(p);
                         }}
-                        className={`block w-full truncate rounded-md px-1.5 py-0.5 text-left text-[10px] font-medium leading-tight transition hover:brightness-95 ${
+                        className={`block w-full truncate rounded-full px-2 py-0.5 text-left text-[11px] font-medium leading-tight transition hover:brightness-95 ${
                           p.status === "done"
-                            ? "bg-slate-400/15 text-slate-500 line-through"
+                            ? "bg-slate-400/20 text-slate-600 line-through"
                             : PRIORITY_META[p.priority].chipClass
                         }`}
                       >
@@ -162,9 +212,14 @@ export function PlansMonthGrid({
                       </button>
                     ))}
                     {overflowDesktop > 0 && (
-                      <div className="px-1 text-[10px] font-semibold text-slate-600">
-                        +{overflowDesktop} nữa
-                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => openOverflow(e, cell.date, items)}
+                        onMouseEnter={(e) => openOverflow(e, cell.date, items)}
+                        className="px-1 text-left text-[11px] font-semibold text-slate-700 transition hover:text-slate-900 hover:underline"
+                      >
+                        +{overflowDesktop} mục khác
+                      </button>
                     )}
                   </div>
                 )}
@@ -173,6 +228,64 @@ export function PlansMonthGrid({
           })}
         </div>
       </div>
+
+      {/* Overflow day items popover matching reference screenshot */}
+      {overflow && (() => {
+        const heading = formatDayShortHeading(overflow.date);
+        return (
+          <div
+            ref={popRef}
+            style={{ top: overflow.top, left: overflow.left }}
+            onMouseLeave={() => setOverflow(null)}
+            className="glass-surface animate-rise-in fixed z-50 w-[280px] rounded-[22px] p-4 shadow-2xl"
+          >
+            <div className="mb-3 flex items-start justify-between gap-2">
+              <div>
+                <p className="text-xs font-medium text-slate-500">{heading.weekday}</p>
+                <p className="text-lg font-bold leading-tight text-slate-900">
+                  {heading.dateLabel}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOverflow(null)}
+                aria-label="Đóng"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-900/8 hover:text-slate-900"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
+              {overflow.items.map((p) => {
+                const isDone = p.status === "done";
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      setOverflow(null);
+                      onEdit(p);
+                    }}
+                    className={`flex w-full items-center gap-2 rounded-full px-3 py-1.5 text-left text-xs font-medium transition hover:brightness-95 ${
+                      isDone
+                        ? "bg-slate-400/20 text-slate-600 line-through"
+                        : PRIORITY_META[p.priority].chipClass
+                    }`}
+                  >
+                    {isDone && (
+                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white">
+                        <Check className="h-2.5 w-2.5 stroke-[3]" />
+                      </span>
+                    )}
+                    <span className="truncate">{p.title}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

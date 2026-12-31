@@ -81,6 +81,25 @@ export function PlansView() {
   const [year, setYear] = useState(now.getFullYear());
   const [monthIndex, setMonthIndex] = useState(now.getMonth());
   const [selectedDateKey, setSelectedDateKey] = useState(() => toLocalDateKey(now));
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
+  const [pickerYear, setPickerYear] = useState(now.getFullYear());
+  const monthPickerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!monthPickerOpen) return;
+    function onDocDown(e: MouseEvent) {
+      if (!monthPickerRef.current?.contains(e.target as Node)) setMonthPickerOpen(false);
+    }
+    function onEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setMonthPickerOpen(false);
+    }
+    document.addEventListener("mousedown", onDocDown);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [monthPickerOpen]);
 
   const [allPlans, setAllPlans] = useState<PlanItem[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -431,7 +450,7 @@ export function PlansView() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1">
+              <div ref={monthPickerRef} className="relative inline-flex items-center gap-1">
                 <button
                   type="button"
                   onClick={handlePrevMonth}
@@ -440,9 +459,17 @@ export function PlansView() {
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
-                <span className="glass-control inline-flex h-8 items-center rounded-full px-4 text-xs font-semibold text-slate-900">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPickerYear(year);
+                    setMonthPickerOpen((prev) => !prev);
+                  }}
+                  aria-expanded={monthPickerOpen}
+                  className="glass-control inline-flex h-8 items-center rounded-full px-4 text-xs font-semibold text-slate-900"
+                >
                   Tháng {monthIndex + 1}
-                </span>
+                </button>
                 <button
                   type="button"
                   onClick={handleNextMonth}
@@ -451,6 +478,56 @@ export function PlansView() {
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
+
+                {monthPickerOpen && (
+                  <div className="glass-surface animate-rise-in absolute top-full left-1/2 z-50 mt-2 w-[264px] -translate-x-1/2 rounded-[24px] p-4 shadow-2xl">
+                    <div className="mb-3 flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => setPickerYear((y) => y - 1)}
+                        aria-label="Năm trước"
+                        className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition hover:bg-white/65"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <span className="text-sm font-bold text-slate-900">{pickerYear}</span>
+                      <button
+                        type="button"
+                        onClick={() => setPickerYear((y) => y + 1)}
+                        aria-label="Năm sau"
+                        className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition hover:bg-white/65"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {Array.from({ length: 12 }, (_, m) => {
+                        const active = pickerYear === year && m === monthIndex;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => {
+                              setYear(pickerYear);
+                              setMonthIndex(m);
+                              setSelectedDateKey((prev) =>
+                                pickDateForMonth(pickerYear, m, prev)
+                              );
+                              setMonthPickerOpen(false);
+                            }}
+                            className={`rounded-xl py-2 text-xs font-semibold transition ${
+                              active
+                                ? "bg-slate-900 text-white shadow-sm"
+                                : "text-slate-800 hover:bg-white/70"
+                            }`}
+                          >
+                            Tháng {m + 1}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <button
