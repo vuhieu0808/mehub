@@ -161,14 +161,16 @@
 }
 
 /* Soft frosted glass scrollbars matching Liquid Glass UI */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(15, 23, 42, 0.22) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(15, 23, 42, 0.28) transparent;
+  }
 }
 
 *::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 *::-webkit-scrollbar-track {
@@ -176,12 +178,29 @@
 }
 
 *::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 42, 0.2);
+  background: rgba(15, 23, 42, 0.28);
   border-radius: 9999px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: rgba(15, 23, 42, 0.36);
+  background: rgba(15, 23, 42, 0.45);
+}
+
+/* Keep Plans cards flush with the toolbar right edge while placing a clear, grabbable
+   scrollbar outside the card on desktop (10px scrollbar + 8px gap = 18px offset). */
+.plans-scroll {
+  scrollbar-gutter: stable;
+}
+
+@media (min-width: 768px) {
+  .plans-scroll {
+    padding-right: 8px;
+    margin-right: -18px;
+  }
+
+  .plans-scroll::-webkit-scrollbar {
+    width: 10px;
+  }
 }
 
 /* Subtle bottom-up reveal & top-down exit animations for menus, modals, and tabs */
