@@ -1,11 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Loader2, X } from "lucide-react";
+import { Check, Clock, Loader2, Trash2, X } from "lucide-react";
 import type { PlanItem, PlanKind, PlanPriority, PlanStatus } from "../../lib/types";
 import {
-  fromDateOnlyValue,
-  fromDatetimeLocalValue,
-  toDateOnlyValue,
-  toDatetimeLocalValue,
+  addDays,
+  fromLocalDateKey,
+  toLocalDateKey,
 } from "./dateUtils";
 import { PRIORITY_LIST } from "./priority";
 
@@ -30,7 +29,10 @@ interface PlanModalProps {
   error: string | null;
   onClose: () => void;
   onSave: (payload: PlanFormPayload) => Promise<void>;
+  onDelete?: (plan: PlanItem) => void;
 }
+
+type DateChoice = "today" | "tomorrow" | "after" | "other" | "none";
 
 function parseTags(input: string): string[] {
   const seen = new Set<string>();
@@ -41,6 +43,26 @@ function parseTags(input: string): string[] {
   return Array.from(seen).slice(0, 20);
 }
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+function formatTimeInput(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function combineDateAndTime(dateKey: string, timeStr: string): string {
+  const base = fromLocalDateKey(dateKey);
+  if (timeStr && /^\d{2}:\d{2}$/.test(timeStr)) {
+    const [h, m] = timeStr.split(":").map(Number);
+    base.setHours(h, m, 0, 0);
+  } else {
+    base.setHours(9, 0, 0, 0);
+  }
+  return base.toISOString();
+}
+
 export function PlanModal({
   open,
   initialPlan,
@@ -49,18 +71,32 @@ export function PlanModal({
   error,
   onClose,
   onSave,
+  onDelete,
 }: PlanModalProps) {
   const [kind, setKind] = useState<PlanKind>("task");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<PlanPriority>(3);
   const [status, setStatus] = useState<PlanStatus>("todo");
-  const [allDay, setAllDay] = useState(false);
-  const [dueInput, setDueInput] = useState("");
-  const [startInput, setStartInput] = useState("");
-  const [endInput, setEndInput] = useState("");
+  const [dateKey, setDateKey] = useState(defaultDateKey);
+  const [dateChoice, setDateChoice] = useState<DateChoice>("today");
+  const [timeStr, setTimeStr] = useState("");
+  const [endTimeStr, setEndTimeStr] = useState("");
   const [tagsInput, setTagsInput] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+
+  const today = new Date();
+  const todayKey = toLocalDateKey(today);
+  const tomorrowKey = toLocalDateKey(addDays(today, 1));
+  const afterKey = toLocalDateKey(addDays(today, 2));
+
+  function resolveChoiceFromKey(key: string): DateChoice {
+    if (!key) return "none";
+    if (key === todayKey) return "today";
+    if (key === tomorrowKey) return "tomorrow";
+    if (key === afterKey) return "after";
+    return "other";
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -71,30 +107,12 @@ export function PlanModal({
       setDescription(initialPlan.description ?? "");
       setPriority(initialPlan.priority);
       setStatus(initialPlan.status);
-      setAllDay(initialPlan.allDay);
-      setDueInput(
-        initialPlan.dueAt
-          ? initialPlan.allDay
-            ? toDateOnlyValue(initialPlan.dueAt, defaultDateKey)
-            : toDatetimeLocalValue(initialPlan.dueAt, defaultDateKey)
-          : ""
-      );
-      setStartInput(
-        initialPlan.startAt
-          ? initialPlan.allDay
-            ? toDateOnlyValue(initialPlan.startAt, defaultDateKey)
-            : toDatetimeLocalValue(initialPlan.startAt, defaultDateKey)
-          : initialPlan.allDay
-            ? toDateOnlyValue(null, defaultDateKey)
-            : toDatetimeLocalValue(null, defaultDateKey)
-      );
-      setEndInput(
-        initialPlan.endAt
-          ? initialPlan.allDay
-            ? toDateOnlyValue(initialPlan.endAt, defaultDateKey)
-            : toDatetimeLocalValue(initialPlan.endAt, defaultDateKey)
-          : ""
-      );
+      const anchor = initialPlan.kind === "task" ? initialPlan.dueAt : initialPlan.startAt;
+      const key = anchor ? toLocalDateKey(new Date(anchor)) : "";
+      setDateKey(key || defaultDateKey);
+      setDateChoice(key ? resolveChoiceFromKey(key) : "none");
+      setTimeStr(initialPlan.allDay ? "" : formatTimeInput(anchor));
+      setEndTimeStr(initialPlan.allDay ? "" : formatTimeInput(initialPlan.endAt));
       setTagsInput(initialPlan.tags.join(", "));
     } else {
       setKind("task");
@@ -102,20 +120,19 @@ export function PlanModal({
       setDescription("");
       setPriority(3);
       setStatus("todo");
-      setAllDay(false);
-      setDueInput(toDatetimeLocalValue(null, defaultDateKey));
-      setStartInput(toDatetimeLocalValue(null, defaultDateKey));
-      setEndInput("");
+      setDateKey(defaultDateKey);
+      setDateChoice(resolveChoiceFromKey(defaultDateKey));
+      setTimeStr("");
+      setEndTimeStr("");
       setTagsInput("");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialPlan, defaultDateKey]);
 
   useEffect(() => {
     if (!open) return;
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !saving) {
-        onClose();
-      }
+      if (e.key === "Escape" && !saving) onClose();
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
@@ -123,16 +140,14 @@ export function PlanModal({
 
   if (!open) return null;
 
-  function handleAllDayChange(next: boolean) {
-    setAllDay(next);
-    if (next) {
-      setDueInput((prev) => (prev ? prev.slice(0, 10) : ""));
-      setStartInput((prev) => (prev ? prev.slice(0, 10) : defaultDateKey));
-      setEndInput((prev) => (prev ? prev.slice(0, 10) : ""));
-    } else {
-      setDueInput((prev) => (prev ? `${prev.slice(0, 10)}T09:00` : ""));
-      setStartInput((prev) => (prev ? `${prev.slice(0, 10)}T09:00` : `${defaultDateKey}T09:00`));
-      setEndInput((prev) => (prev ? `${prev.slice(0, 10)}T10:00` : ""));
+  function pickDateChoice(choice: DateChoice) {
+    setDateChoice(choice);
+    if (choice === "today") setDateKey(todayKey);
+    if (choice === "tomorrow") setDateKey(tomorrowKey);
+    if (choice === "after") setDateKey(afterKey);
+    if (choice === "none") {
+      setTimeStr("");
+      setEndTimeStr("");
     }
   }
 
@@ -145,7 +160,30 @@ export function PlanModal({
       return;
     }
 
-    const toIso = allDay ? fromDateOnlyValue : fromDatetimeLocalValue;
+    const hasDate = dateChoice !== "none" && Boolean(dateKey);
+    const allDay = !timeStr;
+
+    let startAt: string | null = null;
+    let endAt: string | null = null;
+    let dueAt: string | null = null;
+
+    if (kind === "event") {
+      if (!hasDate) {
+        setLocalError("Sự kiện bắt buộc phải có ngày bắt đầu.");
+        return;
+      }
+      startAt = combineDateAndTime(dateKey, timeStr);
+      if (!allDay && endTimeStr) {
+        endAt = combineDateAndTime(dateKey, endTimeStr);
+        if (Date.parse(endAt) < Date.parse(startAt)) {
+          setLocalError("Giờ kết thúc phải sau hoặc bằng giờ bắt đầu.");
+          return;
+        }
+      }
+    } else if (hasDate) {
+      dueAt = combineDateAndTime(dateKey, timeStr);
+    }
+
     const payload: PlanFormPayload = {
       kind,
       title: title.trim(),
@@ -153,205 +191,211 @@ export function PlanModal({
       priority,
       status,
       allDay,
-      startAt: kind === "event" ? toIso(startInput) : null,
-      endAt: kind === "event" && endInput ? toIso(endInput) : null,
-      dueAt: kind === "task" && dueInput ? toIso(dueInput) : null,
+      startAt,
+      endAt,
+      dueAt,
       tags: parseTags(tagsInput),
     };
-
-    if (kind === "event" && !payload.startAt) {
-      setLocalError("Sự kiện bắt buộc phải có thời gian bắt đầu.");
-      return;
-    }
-    if (
-      kind === "event" &&
-      payload.startAt &&
-      payload.endAt &&
-      Date.parse(payload.endAt) < Date.parse(payload.startAt)
-    ) {
-      setLocalError("Thời gian kết thúc phải sau hoặc bằng thời gian bắt đầu.");
-      return;
-    }
 
     await onSave(payload);
   }
 
   const displayError = localError || error;
+  const isDone = status === "done";
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/25 p-3 backdrop-blur-sm md:items-center">
+    <div
+      className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/20 p-3 backdrop-blur-sm md:items-center"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
+    >
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="plan-modal-title"
-        className="glass-surface max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-[28px] p-5"
+        aria-label={initialPlan ? "Chỉnh sửa kế hoạch" : "Thêm kế hoạch"}
+        className="glass-surface max-h-[90dvh] w-full max-w-[540px] overflow-y-auto rounded-[28px] p-6"
       >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 id="plan-modal-title" className="text-base font-semibold text-slate-900">
-            {initialPlan ? "Chỉnh sửa kế hoạch" : "Thêm kế hoạch mới"}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            aria-label="Đóng"
-            className="glass-control flex h-8 w-8 items-center justify-center rounded-full text-slate-700 disabled:opacity-50"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
-          {/* Kind segmented control */}
-          <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/60 bg-white/40 p-1">
-            {(["task", "event"] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setKind(k)}
-                className={`rounded-xl py-2 text-xs font-semibold transition ${
-                  kind === k ? "glass-pill-active" : "text-slate-700 hover:bg-white/40"
-                }`}
-              >
-                {k === "task" ? "Công việc (Task)" : "Sự kiện (Event)"}
-              </button>
-            ))}
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Tiêu đề *</label>
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
+          {/* Header: bold inline title + close icon */}
+          <div className="flex items-start gap-3">
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder={kind === "task" ? "Ví dụ: Nộp báo cáo đồ án" : "Ví dụ: Họp nhóm dự án"}
-              className="w-full rounded-2xl border border-white/60 bg-white/60 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-sky-400 focus:bg-white/80"
+              placeholder={kind === "task" ? "Nhập lời nhắc hoặc công việc…" : "Nhập tên sự kiện…"}
+              className="min-w-0 flex-1 bg-transparent text-2xl font-bold tracking-tight text-slate-900 placeholder:text-slate-400 outline-none"
               autoFocus
             />
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              aria-label="Đóng"
+              className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-900/8 hover:text-slate-900"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
 
-          {/* Priority quick buttons */}
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Mức độ ưu tiên</label>
-            <div className="grid grid-cols-4 gap-1.5">
-              {PRIORITY_LIST.map((p) => {
-                const active = priority === p.value;
-                return (
-                  <button
-                    key={p.value}
-                    type="button"
-                    onClick={() => setPriority(p.value)}
-                    className={`flex flex-col items-center gap-0.5 rounded-2xl border px-2 py-2 text-[11px] font-semibold transition ${
-                      active
-                        ? p.buttonActiveClass
-                        : "border-white/60 bg-white/45 text-slate-700 hover:bg-white/70"
-                    }`}
-                  >
-                    <span className={`h-2 w-2 rounded-full ${p.dotClass}`} />
-                    <span>
-                      {p.code} · {p.shortLabel}
-                    </span>
-                  </button>
-                );
-              })}
+          {/* Group & Status row */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <p className="mb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                Nhóm
+              </p>
+              <select
+                value={kind}
+                onChange={(e) => {
+                  const next = e.target.value as PlanKind;
+                  setKind(next);
+                  if (next === "event" && dateChoice === "none") {
+                    setDateChoice(resolveChoiceFromKey(defaultDateKey));
+                    setDateKey(defaultDateKey);
+                  }
+                }}
+                className="w-full appearance-none border-b border-slate-900/12 bg-transparent py-1.5 text-sm font-medium text-slate-900 outline-none"
+              >
+                <option value="task">Cần làm (Công việc)</option>
+                <option value="event">Lịch trình (Sự kiện)</option>
+              </select>
+            </div>
+
+            <div>
+              <p className="mb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                Ưu tiên
+              </p>
+              <div className="flex items-center gap-1.5 pt-0.5">
+                {PRIORITY_LIST.map((p) => {
+                  const active = priority === p.value;
+                  return (
+                    <button
+                      key={p.value}
+                      type="button"
+                      onClick={() => setPriority(p.value)}
+                      className={`inline-flex flex-1 items-center justify-center gap-1 rounded-full border py-1 text-xs font-semibold transition ${
+                        active
+                          ? p.buttonActiveClass
+                          : "border-slate-900/10 bg-white/45 text-slate-700 hover:bg-white/75"
+                      }`}
+                    >
+                      <span className={`h-2 w-2 rounded-full ${p.dotClass}`} />
+                      <span>{p.code}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* All day toggle */}
-          <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-white/60 bg-white/40 px-3.5 py-2">
-            <span className="text-xs font-medium text-slate-800">
-              Cả ngày (không cần giờ cụ thể)
-            </span>
-            <input
-              type="checkbox"
-              checked={allDay}
-              onChange={(e) => handleAllDayChange(e.target.checked)}
-              className="h-4 w-4 accent-sky-600"
-            />
-          </label>
-
-          {/* Date/Time fields */}
-          {kind === "task" ? (
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-700">
-                  Hạn chót (để trống = chưa xếp lịch)
-                </label>
-                {dueInput && (
+          {/* Date pills + Time picker split row */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+            <div className="min-w-0 flex-1">
+              <div className="mb-1.5 flex items-center justify-between">
+                <p className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                  {kind === "task" ? "Ngày đến hạn" : "Ngày diễn ra"}
+                </p>
+                {kind === "task" && dateChoice !== "none" && (
                   <button
                     type="button"
-                    onClick={() => setDueInput("")}
-                    className="text-[11px] font-medium text-sky-700 hover:underline"
+                    onClick={() => pickDateChoice("none")}
+                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800"
                   >
-                    Xóa hạn
+                    Chưa xếp lịch
                   </button>
                 )}
               </div>
-              <input
-                type={allDay ? "date" : "datetime-local"}
-                value={dueInput}
-                onChange={(e) => setDueInput(e.target.value)}
-                className="w-full rounded-2xl border border-white/60 bg-white/60 px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-sky-400"
-              />
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Bắt đầu *</label>
-                <input
-                  type={allDay ? "date" : "datetime-local"}
-                  value={startInput}
-                  onChange={(e) => setStartInput(e.target.value)}
-                  className="w-full rounded-2xl border border-white/60 bg-white/60 px-3 py-2 text-sm text-slate-900 outline-none focus:border-sky-400"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Kết thúc</label>
-                <input
-                  type={allDay ? "date" : "datetime-local"}
-                  value={endInput}
-                  onChange={(e) => setEndInput(e.target.value)}
-                  className="w-full rounded-2xl border border-white/60 bg-white/60 px-3 py-2 text-sm text-slate-900 outline-none focus:border-sky-400"
-                />
-              </div>
-            </div>
-          )}
 
-          {/* Status */}
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Trạng thái</label>
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as PlanStatus)}
-              className="w-full rounded-2xl border border-white/60 bg-white/60 px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-sky-400"
-            >
-              <option value="todo">Chưa làm</option>
-              <option value="in_progress">Đang làm</option>
-              <option value="done">Đã xong</option>
-            </select>
+              <div className="grid grid-cols-4 gap-0.5 rounded-full border border-slate-900/10 bg-white/60 p-1">
+                {(
+                  [
+                    ["today", "Hôm nay"],
+                    ["tomorrow", "Ngày mai"],
+                    ["after", "Ngày mốt"],
+                    ["other", "Ngày khác"],
+                  ] as const
+                ).map(([choice, label]) => (
+                  <button
+                    key={choice}
+                    type="button"
+                    onClick={() => pickDateChoice(choice)}
+                    className={`rounded-full px-1 py-1.5 text-[11px] font-semibold transition ${
+                      dateChoice === choice
+                        ? "bg-slate-900 text-white shadow-sm"
+                        : "text-slate-700 hover:bg-white/60"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {dateChoice === "other" && (
+                <input
+                  type="date"
+                  value={dateKey}
+                  onChange={(e) => setDateKey(e.target.value)}
+                  className="mt-2 w-full rounded-xl border border-slate-900/12 bg-white/75 px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-slate-500"
+                />
+              )}
+              {dateChoice === "none" && (
+                <p className="mt-1.5 text-xs text-slate-500">Sẽ lưu vào Kho công việc (chưa xếp lịch).</p>
+              )}
+            </div>
+
+            <div className="hidden h-12 w-px self-center bg-slate-900/12 sm:block" />
+
+            <div className="shrink-0 sm:w-[144px]">
+              <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                {kind === "task" ? "Giờ đến hạn" : "Giờ bắt đầu"}
+              </p>
+              <label className="relative flex cursor-pointer items-center justify-between gap-2 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5">
+                <input
+                  type="time"
+                  value={timeStr}
+                  disabled={dateChoice === "none"}
+                  onChange={(e) => setTimeStr(e.target.value)}
+                  className="w-full bg-transparent text-xs font-medium text-slate-900 outline-none disabled:opacity-40"
+                />
+                <Clock className="pointer-events-none h-4 w-4 shrink-0 text-slate-500" />
+              </label>
+              {kind === "event" && timeStr && (
+                <input
+                  type="time"
+                  value={endTimeStr}
+                  onChange={(e) => setEndTimeStr(e.target.value)}
+                  aria-label="Giờ kết thúc"
+                  className="mt-1.5 w-full rounded-full border border-slate-900/10 bg-white/60 px-3 py-1 text-xs text-slate-800 outline-none"
+                />
+              )}
+            </div>
           </div>
 
+          {/* Notes / Description */}
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Mô tả</label>
+            <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+              Ghi chú
+            </p>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              rows={2}
-              placeholder="Ghi chú ngắn gọn, địa điểm, đường dẫn họp…"
-              className="w-full rounded-2xl border border-white/60 bg-white/60 px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-sky-400"
+              rows={4}
+              placeholder="Thêm chi tiết cho lời nhắc..."
+              className="w-full rounded-2xl border border-slate-900/10 bg-white/75 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-slate-400"
             />
           </div>
 
+          {/* Tags */}
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              Thẻ (cách nhau bằng dấu phẩy)
-            </label>
+            <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+              Thẻ
+            </p>
             <input
               type="text"
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
-              placeholder="học tập, công việc, cá nhân"
-              className="w-full rounded-2xl border border-white/60 bg-white/60 px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-sky-400"
+              placeholder="học tập, công việc, cá nhân (cách nhau bằng dấu phẩy)"
+              className="w-full rounded-full border border-slate-900/10 bg-white/65 px-4 py-2 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-slate-400"
             />
           </div>
 
@@ -361,23 +405,52 @@ export function PlanModal({
             </p>
           )}
 
-          <div className="flex gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={saving}
-              className="glass-control flex-1 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-700 disabled:opacity-50"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="glass-btn-primary inline-flex flex-1 items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold disabled:opacity-60"
-            >
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>{initialPlan ? "Lưu thay đổi" : "Tạo kế hoạch"}</span>
-            </button>
+          {/* Footer matching reference screenshot */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            {initialPlan ? (
+              <button
+                type="button"
+                onClick={() => setStatus((prev) => (prev === "done" ? "todo" : "done"))}
+                className="inline-flex items-center gap-2 rounded-2xl bg-slate-900/8 px-3.5 py-2 text-xs font-semibold text-slate-900 transition hover:bg-slate-900/14"
+              >
+                <span
+                  className={`flex h-5 w-5 items-center justify-center rounded-full transition ${
+                    isDone ? "bg-emerald-700 text-white" : "border-2 border-slate-400 text-transparent"
+                  }`}
+                >
+                  <Check className="h-3 w-3 stroke-[3]" />
+                </span>
+                <span>{isDone ? "Đã hoàn thành" : "Đánh dấu hoàn thành"}</span>
+              </button>
+            ) : (
+              <span />
+            )}
+
+            <div className="flex items-center gap-2">
+              {initialPlan && onDelete && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => {
+                    onDelete(initialPlan);
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-rose-500/25 bg-rose-500/12 px-3.5 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Xóa</span>
+                </button>
+              )}
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-900 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
+              >
+                {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{initialPlan ? "Lưu thay đổi" : "Lưu lời nhắc"}</span>
+              </button>
+            </div>
           </div>
         </form>
       </div>

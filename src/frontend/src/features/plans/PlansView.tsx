@@ -603,6 +603,7 @@ export function PlansView() {
         error={modalError}
         onClose={() => setModalOpen(false)}
         onSave={handleSave}
+        onDelete={(p) => void handleDelete(p)}
       />
     </div>
   );
