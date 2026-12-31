@@ -92,7 +92,7 @@ export function PlanCard({
     <>
       <article
         onClick={() => onEdit(plan)}
-        className={`glass-surface group flex cursor-pointer items-start gap-3 rounded-2xl px-3.5 py-3 transition hover:bg-white/70 ${meta.borderClass} ${
+        className={`group flex cursor-pointer items-start gap-3 rounded-2xl border border-white/75 bg-white/70 px-3.5 py-3 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] transition-colors duration-150 hover:bg-white/90 ${meta.borderClass} ${
           isDone ? "opacity-55" : ""
         }`}
       >

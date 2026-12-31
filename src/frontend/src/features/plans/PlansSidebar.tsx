@@ -164,19 +164,18 @@ export function PlansSidebar({
       .filter((p) => p.kind === "task" && !p.dueAt && p.status !== "done")
       .sort(comparePlans);
 
-    const groupNameSet = new Set(groups.map((g) => g.name));
-    const result = groups.map((g) => ({
+    const defaultGroup =
+      groups.find((g) => g.id === "default-todo" || g.name === "Cần làm") ?? groups[0];
+
+    return groups.map((g) => ({
       ...g,
       items: unscheduled.filter((p) => {
         if (p.tags[0] === g.name) return true;
-        // Untagged backlog tasks appear in the first group if it exists
-        if (!p.tags[0] && g.id === groups[0]?.id && g.name === "Cần làm") return true;
-        if (!p.tags[0] && !groupNameSet.has("Cần làm") && g.id === groups[0]?.id) return true;
+        // Keep untagged backlog tasks attached to their home group even after reordering
+        if (!p.tags[0] && g.id === defaultGroup?.id) return true;
         return false;
       }),
     }));
-
-    return result;
   }, [allPlans, groups]);
 
   useEffect(() => {
