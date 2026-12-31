@@ -570,7 +570,7 @@ export function PlansView() {
             className="glass-surface space-y-2.5 rounded-2xl p-3"
           >
             <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-slate-500" />
               <input
                 type="search"
                 value={query}
@@ -657,7 +657,7 @@ export function PlansView() {
               <span>Đang tải kế hoạch…</span>
             </div>
           ) : mode === "timeline" ? (
-            <div key="mode-timeline" className="animate-rise-in">
+            <div key="mode-timeline">
               <PlansTimeline
                 year={year}
                 monthIndex={monthIndex}
@@ -672,7 +672,7 @@ export function PlansView() {
               />
             </div>
           ) : (
-            <div key="mode-month" className="animate-rise-in lg:h-full">
+            <div key="mode-month" className="lg:h-full">
               <PlansMonthGrid
                 year={year}
                 monthIndex={monthIndex}

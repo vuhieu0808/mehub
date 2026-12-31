@@ -493,7 +493,7 @@ export function PlansSidebar({
         </div>
 
         {sidebarTab === "backlog" ? (
-          <div key="tab-backlog" className="animate-rise-in mt-3 flex min-h-0 flex-1 flex-col gap-3">
+          <div key="tab-backlog" className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
             {addingGroup ? (
               <form onSubmit={handleAddGroupSubmit} className="flex items-center gap-1.5">
                 <input
@@ -703,7 +703,7 @@ export function PlansSidebar({
             </div>
           </div>
         ) : (
-          <div key="tab-reminder" className="animate-rise-in mt-4 space-y-2.5">
+          <div key="tab-reminder" className="mt-4 space-y-2.5">
             {renderReminderSection("overdue", "Quá hạn", "bg-rose-400", buckets.overdue, yesterdayKey)}
             {renderReminderSection("today", "Hôm nay", "bg-sky-600", buckets.today, todayKey)}
             {renderReminderSection("important", "Quan trọng", "bg-amber-400", buckets.important)}
