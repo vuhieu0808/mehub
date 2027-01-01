@@ -1,21 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Eye, Loader2, Plus, Search, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Eye, Loader2, Plus, Search, X } from "lucide-react";
 import { AnimatedPanel } from "../../components/Motion";
 import { ApiError, apiFetch } from "../../lib/api";
 import type { PlanItem, PlanKind, PlanPriority } from "../../lib/types";
 import {
+  addDays,
   buildMonthGrid,
   comparePlans,
+  formatDayChipLabel,
   formatMonthTitle,
+  formatWeekRangeLabel,
   fromLocalDateKey,
+  getWeekDays,
   toLocalDateKey,
 } from "./dateUtils";
 import { PlanModal, type PlanFormPayload } from "./PlanModal";
 import { PlansMonthGrid } from "./PlansMonthGrid";
 import { GROUP_COLORS, PlansSidebar, type PlanGroup, type SidebarTab } from "./PlansSidebar";
+import { PlansTimeGrid, type CalendarScope } from "./PlansTimeGrid";
 import { PlansTimeline } from "./PlansTimeline";
 
 type ViewMode = "timeline" | "month";
+
+const CALENDAR_SCOPE_OPTIONS: ReadonlyArray<{ key: CalendarScope; label: string; buttonLabel: string }> = [
+  { key: "day", label: "Ngày", buttonLabel: "Lịch ngày" },
+  { key: "week", label: "Tuần", buttonLabel: "Lịch tuần" },
+  { key: "month", label: "Tháng", buttonLabel: "Lịch tháng" },
+];
 
 const LEGACY_GROUPS_STORAGE_KEY = "mehub_plan_groups_v2";
 const ALLOWED_COLOR_KEYS = new Set<string>(GROUP_COLORS.map((c) => c.key));
@@ -74,15 +85,55 @@ function pickDateForMonth(nextYear: number, nextMonth: number, currentSelected: 
 export function PlansView() {
   const now = new Date();
   const [mode, setMode] = useState<ViewMode>("timeline");
+  const [calendarScope, setCalendarScope] = useState<CalendarScope>("month");
+  const [calendarMenuOpen, setCalendarMenuOpen] = useState(false);
+  const calendarMenuRef = useRef<HTMLDivElement | null>(null);
   const [animateMode, setAnimateMode] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("reminder");
   const [showFilters, setShowFilters] = useState(false);
 
   function handleSelectMode(next: ViewMode) {
-    if (next === mode) return;
-    setAnimateMode(true);
-    setMode(next);
+    if (next === "timeline") {
+      setCalendarMenuOpen(false);
+      if (mode === "timeline") return;
+      setAnimateMode(true);
+      setMode("timeline");
+      return;
+    }
+    if (mode !== "month") {
+      // First click into calendar goes straight to month view as before
+      setAnimateMode(true);
+      setCalendarScope("month");
+      setMode("month");
+      setCalendarMenuOpen(false);
+      return;
+    }
+    // Second click while already in calendar toggles scope dropdown
+    setCalendarMenuOpen((prev) => !prev);
   }
+
+  function handleSelectCalendarScope(next: CalendarScope) {
+    setCalendarMenuOpen(false);
+    if (next === calendarScope) return;
+    setAnimateMode(true);
+    setCalendarScope(next);
+  }
+
+  useEffect(() => {
+    if (!calendarMenuOpen) return;
+    function onDocDown(e: MouseEvent) {
+      if (!calendarMenuRef.current?.contains(e.target as Node)) setCalendarMenuOpen(false);
+    }
+    function onEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setCalendarMenuOpen(false);
+    }
+    document.addEventListener("mousedown", onDocDown);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [calendarMenuOpen]);
 
   const [savedGroups, setSavedGroups] = useState<PlanGroup[]>([]);
   const [modalDefaultGroup, setModalDefaultGroup] = useState<string | null>(null);
@@ -456,7 +507,28 @@ export function PlansView() {
     }
   }
 
-  function handlePrevMonth() {
+  function handleSelectDate(dateKey: string) {
+    setSelectedDateKey(dateKey);
+    const d = fromLocalDateKey(dateKey);
+    setYear(d.getFullYear());
+    setMonthIndex(d.getMonth());
+  }
+
+  function handlePrevPeriod() {
+    if (mode === "month" && calendarScope === "day") {
+      const nextDate = addDays(fromLocalDateKey(selectedDateKey), -1);
+      setSelectedDateKey(toLocalDateKey(nextDate));
+      setYear(nextDate.getFullYear());
+      setMonthIndex(nextDate.getMonth());
+      return;
+    }
+    if (mode === "month" && calendarScope === "week") {
+      const nextDate = addDays(fromLocalDateKey(selectedDateKey), -7);
+      setSelectedDateKey(toLocalDateKey(nextDate));
+      setYear(nextDate.getFullYear());
+      setMonthIndex(nextDate.getMonth());
+      return;
+    }
     const nextYear = monthIndex === 0 ? year - 1 : year;
     const nextMonth = monthIndex === 0 ? 11 : monthIndex - 1;
     setYear(nextYear);
@@ -464,7 +536,21 @@ export function PlansView() {
     setSelectedDateKey((prev) => pickDateForMonth(nextYear, nextMonth, prev));
   }
 
-  function handleNextMonth() {
+  function handleNextPeriod() {
+    if (mode === "month" && calendarScope === "day") {
+      const nextDate = addDays(fromLocalDateKey(selectedDateKey), 1);
+      setSelectedDateKey(toLocalDateKey(nextDate));
+      setYear(nextDate.getFullYear());
+      setMonthIndex(nextDate.getMonth());
+      return;
+    }
+    if (mode === "month" && calendarScope === "week") {
+      const nextDate = addDays(fromLocalDateKey(selectedDateKey), 7);
+      setSelectedDateKey(toLocalDateKey(nextDate));
+      setYear(nextDate.getFullYear());
+      setMonthIndex(nextDate.getMonth());
+      return;
+    }
     const nextYear = monthIndex === 11 ? year + 1 : year;
     const nextMonth = monthIndex === 11 ? 0 : monthIndex + 1;
     setYear(nextYear);
@@ -478,6 +564,27 @@ export function PlansView() {
     setMonthIndex(t.getMonth());
     setSelectedDateKey(toLocalDateKey(t));
   }
+
+  const activeCalendarOption =
+    CALENDAR_SCOPE_OPTIONS.find((opt) => opt.key === calendarScope) ?? CALENDAR_SCOPE_OPTIONS[2];
+  const prevAriaLabel =
+    mode === "month" && calendarScope === "day"
+      ? "Ngày trước"
+      : mode === "month" && calendarScope === "week"
+        ? "Tuần trước"
+        : "Tháng trước";
+  const nextAriaLabel =
+    mode === "month" && calendarScope === "day"
+      ? "Ngày sau"
+      : mode === "month" && calendarScope === "week"
+        ? "Tuần sau"
+        : "Tháng sau";
+  const periodChipLabel =
+    mode === "month" && calendarScope === "day"
+      ? formatDayChipLabel(selectedDateKey)
+      : mode === "month" && calendarScope === "week"
+        ? formatWeekRangeLabel(getWeekDays(selectedDateKey))
+        : `Tháng ${monthIndex + 1}`;
 
   const hasSecondaryFilters = Boolean(query.trim() || kindFilter !== "all" || tagFilter);
 
@@ -516,37 +623,76 @@ export function PlansView() {
           </h2>
 
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="glass-chrome isolate transform-gpu inline-flex items-center gap-1 rounded-full p-1">
-              <button
-                type="button"
-                onClick={() => handleSelectMode("timeline")}
-                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
-                  mode === "timeline"
-                    ? "bg-slate-900 text-white shadow-sm"
-                    : "text-slate-700 hover:bg-white/55"
-                }`}
+            <div ref={calendarMenuRef} className="relative inline-flex items-center">
+              <div className="glass-chrome isolate transform-gpu inline-flex items-center gap-1 rounded-full p-1">
+                <button
+                  type="button"
+                  onClick={() => handleSelectMode("timeline")}
+                  className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                    mode === "timeline"
+                      ? "bg-slate-900 text-white shadow-sm"
+                      : "text-slate-700 hover:bg-white/55"
+                  }`}
+                >
+                  Dòng thời gian
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectMode("month")}
+                  aria-expanded={mode === "month" ? calendarMenuOpen : undefined}
+                  aria-haspopup={mode === "month" ? "menu" : undefined}
+                  className={`inline-flex items-center gap-1 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                    mode === "month"
+                      ? "bg-slate-900 text-white shadow-sm"
+                      : "text-slate-700 hover:bg-white/55"
+                  }`}
+                >
+                  <span>{mode === "month" ? activeCalendarOption.buttonLabel : "Lịch tháng"}</span>
+                  {mode === "month" && (
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                        calendarMenuOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  )}
+                </button>
+              </div>
+
+              <AnimatedPanel
+                open={calendarMenuOpen}
+                className="glass-popover absolute top-full right-0 z-50 mt-2 w-40 rounded-2xl p-1.5"
               >
-                Dòng thời gian
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectMode("month")}
-                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors duration-150 ${
-                  mode === "month"
-                    ? "bg-slate-900 text-white shadow-sm"
-                    : "text-slate-700 hover:bg-white/55"
-                }`}
-              >
-                Lịch tháng
-              </button>
+                <div role="menu" aria-label="Chọn kiểu hiển thị lịch" className="flex flex-col gap-0.5">
+                  {CALENDAR_SCOPE_OPTIONS.map((opt) => {
+                    const active = opt.key === calendarScope;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        onClick={() => handleSelectCalendarScope(opt.key)}
+                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold transition-all duration-150 hover:translate-x-0.5 ${
+                          active
+                            ? "bg-slate-900 text-white shadow-sm"
+                            : "text-slate-800 hover:bg-slate-900/10 hover:text-slate-950"
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {active && <Check className="h-3.5 w-3.5" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </AnimatedPanel>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <div ref={monthPickerRef} className="relative inline-flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={handlePrevMonth}
-                  aria-label="Tháng trước"
+                  onClick={handlePrevPeriod}
+                  aria-label={prevAriaLabel}
                   className="glass-control flex h-8 w-8 items-center justify-center rounded-full text-slate-800"
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -560,12 +706,12 @@ export function PlansView() {
                   aria-expanded={monthPickerOpen}
                   className="glass-control inline-flex h-8 items-center rounded-full px-4 text-xs font-semibold text-slate-900"
                 >
-                  Tháng {monthIndex + 1}
+                  {periodChipLabel}
                 </button>
                 <button
                   type="button"
-                  onClick={handleNextMonth}
-                  aria-label="Tháng sau"
+                  onClick={handleNextPeriod}
+                  aria-label={nextAriaLabel}
                   className="glass-control flex h-8 w-8 items-center justify-center rounded-full text-slate-800"
                 >
                   <ChevronRight className="h-4 w-4" />
@@ -762,7 +908,7 @@ export function PlansView() {
                 onQuickAdd={(dateKey) => openCreateModal(dateKey)}
               />
             </div>
-          ) : (
+          ) : calendarScope === "month" ? (
             <div
               key="mode-month"
               className={`${animateMode ? "tab-enter " : ""}lg:h-full lg:overflow-hidden`}
@@ -772,12 +918,26 @@ export function PlansView() {
                 monthIndex={monthIndex}
                 selectedDateKey={selectedDateKey}
                 plans={filteredPlans}
-                onSelectDate={setSelectedDateKey}
+                onSelectDate={handleSelectDate}
                 onToggleDone={(p) => void handleToggleDone(p)}
                 onToggleStar={(p) => void handleToggleStar(p)}
                 onEdit={openEditModal}
                 onMoveToDate={(p, key) => void handleMoveToDate(p, key)}
                 onDelete={(p) => void handleDelete(p)}
+                onQuickAdd={(dateKey) => openCreateModal(dateKey)}
+              />
+            </div>
+          ) : (
+            <div
+              key={`mode-${calendarScope}`}
+              className={`${animateMode ? "tab-enter " : ""}lg:h-full lg:overflow-hidden`}
+            >
+              <PlansTimeGrid
+                scope={calendarScope}
+                selectedDateKey={selectedDateKey}
+                plans={filteredPlans}
+                onSelectDate={handleSelectDate}
+                onEdit={openEditModal}
                 onQuickAdd={(dateKey) => openCreateModal(dateKey)}
               />
             </div>

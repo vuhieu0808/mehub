@@ -328,3 +328,52 @@ export function fromDateOnlyValue(value: string): string | null {
   if (Number.isNaN(d.getTime())) return null;
   return d.toISOString();
 }
+
+export function getWeekDays(dateKey: string, now = new Date()): CalendarCell[] {
+  const anchor = fromLocalDateKey(dateKey);
+  const mondayOffset = (anchor.getDay() + 6) % 7;
+  const weekStart = addDays(anchor, -mondayOffset);
+  const todayKey = toLocalDateKey(now);
+
+  const days: CalendarCell[] = [];
+  for (let i = 0; i < 7; i++) {
+    const date = addDays(weekStart, i);
+    const key = toLocalDateKey(date);
+    days.push({
+      date,
+      key,
+      inCurrentMonth: date.getMonth() === anchor.getMonth() && date.getFullYear() === anchor.getFullYear(),
+      isToday: key === todayKey,
+    });
+  }
+  return days;
+}
+
+export function formatWeekRangeLabel(days: CalendarCell[]): string {
+  if (days.length === 0) return "";
+  const first = days[0].date;
+  const last = days[days.length - 1].date;
+  return `${pad2(first.getDate())}/${pad2(first.getMonth() + 1)} – ${pad2(last.getDate())}/${pad2(last.getMonth() + 1)}`;
+}
+
+export function formatDayChipLabel(dateKey: string): string {
+  const d = fromLocalDateKey(dateKey);
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+
+export function formatTimezoneLabel(date = new Date()): string {
+  const offsetMinutes = -date.getTimezoneOffset();
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetMinutes);
+  const hours = Math.floor(abs / 60);
+  const mins = abs % 60;
+  return mins === 0 ? `GMT${sign}${hours}` : `GMT${sign}${hours}:${pad2(mins)}`;
+}
+
+export function isMultiDayEvent(plan: PlanItem): boolean {
+  if (plan.kind !== "event" || !plan.startAt || !plan.endAt) return false;
+  const start = new Date(plan.startAt);
+  const end = new Date(plan.endAt);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return false;
+  return toLocalDateKey(end) > toLocalDateKey(start);
+}
