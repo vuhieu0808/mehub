@@ -47,6 +47,15 @@ const HOUR_HEIGHT = 56;
 const TOTAL_HEIGHT = HOUR_HEIGHT * 24;
 const MAX_VISIBLE_ALL_DAY_LANES = 2;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
+const WEEKDAY_LONG = [
+  "Chủ Nhật",
+  "Thứ Hai",
+  "Thứ Ba",
+  "Thứ Tư",
+  "Thứ Năm",
+  "Thứ Sáu",
+  "Thứ Bảy",
+];
 const WEEKDAY_SHORT = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -302,62 +311,74 @@ export function PlansTimeGrid({
       : "grid-cols-[56px_repeat(7,minmax(0,1fr))]";
 
   return (
-    <div className="glass-surface flex flex-col overflow-hidden rounded-[22px] lg:h-full">
-      <div
-        ref={scrollRef}
-        className="plans-scroll min-h-0 flex-1 overflow-x-auto overflow-y-auto"
-      >
-        <div className={scope === "week" ? "min-w-[680px]" : "w-full"}>
-          {/* Sticky day header + all-day band */}
-          <div className="sticky top-0 z-20 border-b border-slate-900/12 bg-white/85 backdrop-blur-md">
-            {/* Weekday + Date circle row */}
-            <div className={`grid ${gridTemplateCols} items-center`}>
-              <div className="flex h-full items-end justify-center pb-2 text-[10px] font-semibold tracking-wide text-slate-500">
-                {timezoneLabel}
-              </div>
-
-              {days.map((day) => {
-                const isSelected = day.key === selectedDateKey;
-                const weekdayText = WEEKDAY_SHORT[day.date.getDay()];
-                return (
-                  <button
-                    key={day.key}
-                    type="button"
-                    onClick={() => onSelectDate(day.key)}
-                    className={`group flex flex-col items-center justify-center gap-1 py-2.5 transition-colors duration-150 ${
-                      scope === "week" ? "border-l border-slate-900/8" : ""
-                    } hover:bg-slate-900/5`}
-                  >
-                    <span
-                      className={`text-[10px] font-semibold tracking-wider uppercase ${
-                        day.isToday
-                          ? "text-sky-700"
-                          : isSelected && scope === "week"
-                            ? "text-slate-900"
-                            : "text-slate-500"
-                      }`}
-                    >
-                      {weekdayText}
-                    </span>
-                    <span
-                      className={`inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold transition-colors duration-150 ${
-                        day.isToday
-                          ? "bg-slate-900 text-white shadow-sm"
-                          : isSelected && scope === "week"
-                            ? "bg-sky-500/15 text-sky-800 ring-1 ring-sky-500/40"
-                            : "text-slate-900 group-hover:bg-slate-900/8"
-                      }`}
-                    >
-                      {day.date.getDate()}
-                    </span>
-                  </button>
-                );
-              })}
+    <div className="flex flex-col lg:h-full">
+      {/* Separate floating frosted-glass weekday + date header bar matching PlansMonthGrid */}
+      <div className="glass-surface mb-1.5 shrink-0 rounded-2xl md:pr-[18px]">
+        <div className={scope === "week" ? "overflow-x-auto" : ""}>
+          <div
+            className={`grid ${gridTemplateCols} items-center ${
+              scope === "week" ? "min-w-[680px]" : "w-full"
+            }`}
+          >
+            <div className="flex h-full items-center justify-center text-[10px] font-semibold tracking-wide text-slate-500">
+              {timezoneLabel}
             </div>
 
+            {days.map((day) => {
+              const isSelected = day.key === selectedDateKey;
+              const weekdayLong = WEEKDAY_LONG[day.date.getDay()];
+              const weekdayShort = WEEKDAY_SHORT[day.date.getDay()];
+              return (
+                <button
+                  key={day.key}
+                  type="button"
+                  onClick={() => onSelectDate(day.key)}
+                  className={`group flex flex-col items-center justify-center gap-1 py-2 transition-colors duration-150 hover:bg-white/45 ${
+                    scope === "week" ? "border-l border-slate-900/8" : ""
+                  }`}
+                >
+                  <span
+                    className={`text-[11px] font-semibold tracking-tight ${
+                      day.isToday
+                        ? "text-sky-700"
+                        : isSelected && scope === "week"
+                          ? "text-slate-900"
+                          : "text-slate-600"
+                    }`}
+                  >
+                    <span className="hidden md:inline">{weekdayLong}</span>
+                    <span className="md:hidden">{weekdayShort}</span>
+                  </span>
+                  <span
+                    className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold transition-colors duration-150 ${
+                      day.isToday
+                        ? "bg-slate-900 text-white shadow-sm"
+                        : isSelected && scope === "week"
+                          ? "bg-sky-500/15 text-sky-800 ring-1 ring-sky-500/40"
+                          : "text-slate-900 group-hover:bg-slate-900/8"
+                    }`}
+                  >
+                    {day.date.getDate()}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Main scrollable all-day band + 24-hour time grid card */}
+      <div className="glass-surface flex min-h-0 flex-1 flex-col overflow-hidden rounded-[22px]">
+        <div
+          ref={scrollRef}
+          className="plans-scroll min-h-0 flex-1 overflow-x-auto overflow-y-auto"
+        >
+          <div className={scope === "week" ? "min-w-[680px]" : "w-full"}>
             {/* All-day & multi-day continuous bars band */}
             {allDaySegments.length > 0 && (
-              <div className={`grid ${gridTemplateCols} border-t border-slate-900/8`}>
+              <div
+                className={`sticky top-0 z-20 grid ${gridTemplateCols} border-b border-slate-900/10 bg-white/85 backdrop-blur-md`}
+              >
                 {/* Clean gutter with expand chevron only when overflowing */}
                 <div className="flex items-start justify-center pt-1.5">
                   {hasAllDayOverflow && (
@@ -447,7 +468,6 @@ export function PlansTimeGrid({
                 </div>
               </div>
             )}
-          </div>
 
           {/* 24-hour time grid body */}
           <div className={`grid ${gridTemplateCols}`} style={{ height: TOTAL_HEIGHT }}>
@@ -568,6 +588,7 @@ export function PlansTimeGrid({
             })}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

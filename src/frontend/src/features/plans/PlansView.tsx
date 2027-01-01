@@ -143,6 +143,7 @@ export function PlansView() {
   const [selectedDateKey, setSelectedDateKey] = useState(() => toLocalDateKey(now));
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const [pickerYear, setPickerYear] = useState(now.getFullYear());
+  const [pickerMonth, setPickerMonth] = useState(now.getMonth());
   const monthPickerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -567,6 +568,7 @@ export function PlansView() {
 
   const activeCalendarOption =
     CALENDAR_SCOPE_OPTIONS.find((opt) => opt.key === calendarScope) ?? CALENDAR_SCOPE_OPTIONS[2];
+  const isDayOrWeek = mode === "month" && (calendarScope === "day" || calendarScope === "week");
   const prevAriaLabel =
     mode === "month" && calendarScope === "day"
       ? "Ngày trước"
@@ -585,6 +587,14 @@ export function PlansView() {
       : mode === "month" && calendarScope === "week"
         ? formatWeekRangeLabel(getWeekDays(selectedDateKey))
         : `Tháng ${monthIndex + 1}`;
+  const miniPickerCells = useMemo(
+    () => (isDayOrWeek ? buildMonthGrid(pickerYear, pickerMonth) : []),
+    [isDayOrWeek, pickerYear, pickerMonth]
+  );
+  const selectedWeekKeys = useMemo(() => {
+    if (mode !== "month" || calendarScope !== "week") return new Set<string>();
+    return new Set(getWeekDays(selectedDateKey).map((d) => d.key));
+  }, [mode, calendarScope, selectedDateKey]);
 
   const hasSecondaryFilters = Boolean(query.trim() || kindFilter !== "all" || tagFilter);
 
@@ -700,7 +710,9 @@ export function PlansView() {
                 <button
                   type="button"
                   onClick={() => {
-                    setPickerYear(year);
+                    const anchor = fromLocalDateKey(selectedDateKey);
+                    setPickerYear(isDayOrWeek ? anchor.getFullYear() : year);
+                    setPickerMonth(isDayOrWeek ? anchor.getMonth() : monthIndex);
                     setMonthPickerOpen((prev) => !prev);
                   }}
                   aria-expanded={monthPickerOpen}
@@ -719,53 +731,129 @@ export function PlansView() {
 
                 <AnimatedPanel
                   open={monthPickerOpen}
-                  className="glass-popover absolute top-full left-1/2 z-50 mt-2 w-[264px] -translate-x-1/2 rounded-[24px] p-4"
+                  className="glass-popover absolute top-full left-1/2 z-50 mt-2 w-[272px] -translate-x-1/2 rounded-[24px] p-4"
                 >
-                  <div className="mb-3 flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => setPickerYear((y) => y - 1)}
-                      aria-label="Năm trước"
-                      className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition-all duration-150 hover:scale-110 hover:bg-slate-900/10 hover:text-slate-950"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <span className="text-sm font-bold text-slate-900">{pickerYear}</span>
-                    <button
-                      type="button"
-                      onClick={() => setPickerYear((y) => y + 1)}
-                      aria-label="Năm sau"
-                      className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition-all duration-150 hover:scale-110 hover:bg-slate-900/10 hover:text-slate-950"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {Array.from({ length: 12 }, (_, m) => {
-                      const active = pickerYear === year && m === monthIndex;
-                      return (
+                  {isDayOrWeek ? (
+                    <>
+                      <div className="mb-3 flex items-center justify-between">
                         <button
-                          key={m}
                           type="button"
                           onClick={() => {
-                            setYear(pickerYear);
-                            setMonthIndex(m);
-                            setSelectedDateKey((prev) =>
-                              pickDateForMonth(pickerYear, m, prev)
-                            );
-                            setMonthPickerOpen(false);
+                            if (pickerMonth === 0) {
+                              setPickerYear((y) => y - 1);
+                              setPickerMonth(11);
+                            } else {
+                              setPickerMonth((m) => m - 1);
+                            }
                           }}
-                          className={`rounded-xl py-2 text-xs font-semibold transition-all duration-150 ${
-                            active
-                              ? "bg-slate-900 text-white shadow-sm"
-                              : "text-slate-800 hover:bg-slate-900/10 hover:text-slate-950"
-                          }`}
+                          aria-label="Tháng trước"
+                          className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition-all duration-150 hover:scale-110 hover:bg-slate-900/10 hover:text-slate-950"
                         >
-                          Tháng {m + 1}
+                          <ChevronLeft className="h-4 w-4" />
                         </button>
-                      );
-                    })}
-                  </div>
+                        <span className="text-sm font-bold text-slate-900">
+                          Tháng {pickerMonth + 1}, {pickerYear}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (pickerMonth === 11) {
+                              setPickerYear((y) => y + 1);
+                              setPickerMonth(0);
+                            } else {
+                              setPickerMonth((m) => m + 1);
+                            }
+                          }}
+                          aria-label="Tháng sau"
+                          className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition-all duration-150 hover:scale-110 hover:bg-slate-900/10 hover:text-slate-950"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="mb-1.5 grid grid-cols-7 text-center text-[10px] font-semibold text-slate-500">
+                        {["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((d) => (
+                          <span key={d}>{d}</span>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-7 gap-y-1">
+                        {miniPickerCells.map((cell) => {
+                          const isSelectedDay = calendarScope === "day" && cell.key === selectedDateKey;
+                          const inSelectedWeek = calendarScope === "week" && selectedWeekKeys.has(cell.key);
+                          return (
+                            <button
+                              key={cell.key}
+                              type="button"
+                              onClick={() => {
+                                handleSelectDate(cell.key);
+                                setMonthPickerOpen(false);
+                              }}
+                              className={`flex h-8 w-full items-center justify-center text-xs font-semibold transition-colors duration-150 ${
+                                isSelectedDay
+                                  ? "rounded-full bg-slate-900 text-white shadow-sm"
+                                  : inSelectedWeek
+                                    ? "rounded-lg bg-sky-500/18 text-sky-900 hover:bg-sky-500/28"
+                                    : cell.isToday
+                                      ? "rounded-full ring-1 ring-slate-900/35 text-slate-900 hover:bg-slate-900/10"
+                                      : cell.inCurrentMonth
+                                        ? "rounded-full text-slate-800 hover:bg-slate-900/10 hover:text-slate-950"
+                                        : "rounded-full text-slate-400 hover:bg-slate-900/8 hover:text-slate-700"
+                              }`}
+                            >
+                              {cell.date.getDate()}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="mb-3 flex items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={() => setPickerYear((y) => y - 1)}
+                          aria-label="Năm trước"
+                          className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition-all duration-150 hover:scale-110 hover:bg-slate-900/10 hover:text-slate-950"
+                        >
+                          <ChevronLeft className="h-4 w-4" />
+                        </button>
+                        <span className="text-sm font-bold text-slate-900">{pickerYear}</span>
+                        <button
+                          type="button"
+                          onClick={() => setPickerYear((y) => y + 1)}
+                          aria-label="Năm sau"
+                          className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition-all duration-150 hover:scale-110 hover:bg-slate-900/10 hover:text-slate-950"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {Array.from({ length: 12 }, (_, m) => {
+                          const active = pickerYear === year && m === monthIndex;
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => {
+                                setYear(pickerYear);
+                                setMonthIndex(m);
+                                setSelectedDateKey((prev) =>
+                                  pickDateForMonth(pickerYear, m, prev)
+                                );
+                                setMonthPickerOpen(false);
+                              }}
+                              className={`rounded-xl py-2 text-xs font-semibold transition-all duration-150 ${
+                                active
+                                  ? "bg-slate-900 text-white shadow-sm"
+                                  : "text-slate-800 hover:bg-slate-900/10 hover:text-slate-950"
+                              }`}
+                            >
+                              Tháng {m + 1}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
                 </AnimatedPanel>
               </div>
 
