@@ -80,6 +80,7 @@ export function PlanModal({
   const [selectedGroup, setSelectedGroup] = useState<string>("");
   const [dateKey, setDateKey] = useState(defaultDateKey);
   const [dateChoice, setDateChoice] = useState<DateChoice>("today");
+  const [showStartDatePicker, setShowStartDatePicker] = useState(false);
   const [endDateKey, setEndDateKey] = useState("");
   const [showEndDatePicker, setShowEndDatePicker] = useState(false);
   const [timeStr, setTimeStr] = useState("");
@@ -113,6 +114,7 @@ export function PlanModal({
       const key = anchor ? toLocalDateKey(new Date(anchor)) : "";
       setDateKey(key || defaultDateKey);
       setDateChoice(key ? resolveChoiceFromKey(key) : "none");
+      setShowStartDatePicker(false);
       if (initialPlan.kind === "event" && initialPlan.endAt) {
         const parsedEnd = new Date(initialPlan.endAt);
         const endKey = Number.isNaN(parsedEnd.getTime()) ? "" : toLocalDateKey(parsedEnd);
@@ -132,6 +134,7 @@ export function PlanModal({
       setSelectedGroup(defaultGroup ?? "");
       setDateKey(defaultDateKey);
       setDateChoice(defaultDateKey ? resolveChoiceFromKey(defaultDateKey) : "none");
+      setShowStartDatePicker(false);
       setEndDateKey("");
       setShowEndDatePicker(false);
       setTimeStr("");
@@ -156,11 +159,24 @@ export function PlanModal({
   if (!shouldRender) return null;
 
   function pickDateChoice(choice: DateChoice) {
+    if (choice === "other") {
+      setShowEndDatePicker(false);
+      if (dateChoice === "other") {
+        setShowStartDatePicker((prev) => !prev);
+      } else {
+        setDateChoice("other");
+        setShowStartDatePicker(true);
+      }
+      return;
+    }
     setDateChoice(choice);
+    setShowStartDatePicker(false);
     if (choice === "today") setDateKey(todayKey);
     if (choice === "tomorrow") setDateKey(tomorrowKey);
     if (choice === "after") setDateKey(afterKey);
     if (choice === "none") {
+      setShowEndDatePicker(false);
+      setEndDateKey("");
       setTimeStr("");
       setEndTimeStr("");
     }
@@ -176,7 +192,7 @@ export function PlanModal({
     }
 
     const hasDate = dateChoice !== "none" && Boolean(dateKey);
-    const allDay = !timeStr;
+    const allDay = !timeStr && !(kind === "event" && endTimeStr);
 
     let startAt: string | null = null;
     let endAt: string | null = null;
@@ -379,8 +395,15 @@ export function PlanModal({
                 ))}
               </div>
 
-              {dateChoice === "other" && (
-                <GlassDatePicker value={dateKey} onChange={setDateKey} />
+              {dateChoice === "other" && showStartDatePicker && (
+                <GlassDatePicker
+                  value={dateKey}
+                  onChange={(nextKey) => {
+                    setDateKey(nextKey);
+                    setDateChoice(resolveChoiceFromKey(nextKey));
+                    setShowStartDatePicker(false);
+                  }}
+                />
               )}
               {dateChoice === "none" && (
                 <p className="mt-1.5 text-xs text-slate-500">
@@ -394,6 +417,7 @@ export function PlanModal({
                     <button
                       type="button"
                       onClick={() => {
+                        setShowStartDatePicker(false);
                         if (!endDateKey) {
                           setEndDateKey(toLocalDateKey(addDays(fromLocalDateKey(dateKey), 1)));
                           setShowEndDatePicker(true);
@@ -423,7 +447,10 @@ export function PlanModal({
                   {showEndDatePicker && endDateKey && (
                     <GlassDatePicker
                       value={endDateKey}
-                      onChange={(nextKey) => setEndDateKey(nextKey)}
+                      onChange={(nextKey) => {
+                        setEndDateKey(nextKey);
+                        setShowEndDatePicker(false);
+                      }}
                     />
                   )}
                 </div>
@@ -442,15 +469,20 @@ export function PlanModal({
                 placeholder="Chọn giờ"
                 onChange={setTimeStr}
               />
-              {kind === "event" && timeStr && (
+              {kind === "event" && dateChoice !== "none" && (
                 <div className="mt-2">
                   <p className="mb-1 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
-                    Kết thúc
+                    Giờ kết thúc
                   </p>
                   <GlassTimePicker
                     value={endTimeStr}
-                    placeholder="Giờ kết thúc"
-                    onChange={setEndTimeStr}
+                    placeholder="Chọn giờ"
+                    onChange={(nextTime) => {
+                      setEndTimeStr(nextTime);
+                      if (nextTime && !timeStr) {
+                        setTimeStr("09:00");
+                      }
+                    }}
                   />
                 </div>
               )}
