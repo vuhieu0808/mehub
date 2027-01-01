@@ -355,7 +355,7 @@ export function PlanModal({
                       className={`inline-flex flex-1 items-center justify-center gap-1 rounded-2xl border py-2 text-xs font-semibold transition ${
                         active
                           ? p.buttonActiveClass
-                          : "border-white/60 bg-white/45 text-slate-700 hover:bg-white/75"
+                          : "border-white/60 bg-white/45 text-slate-700 hover:border-slate-900/20 hover:bg-slate-900/8 hover:text-slate-900"
                       }`}
                     >
                       <span className={`h-2 w-2 rounded-full ${p.dotClass}`} />
@@ -423,7 +423,7 @@ export function PlanModal({
                     } ${
                       dateChoice === choice
                         ? "bg-slate-900 text-white shadow-sm"
-                        : "text-slate-700 hover:bg-white/60"
+                        : "text-slate-700 hover:bg-slate-900/10 hover:text-slate-950"
                     }`}
                   >
                     {label}

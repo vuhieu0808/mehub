@@ -40,7 +40,7 @@ export function GlassSelect<T extends string>({
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="flex w-full items-center justify-between gap-2 rounded-2xl border border-white/65 bg-white/55 px-3.5 py-2 text-left text-sm font-medium text-slate-900 transition hover:bg-white/75"
+        className="flex w-full items-center justify-between gap-2 rounded-2xl border border-white/65 bg-white/55 px-3.5 py-2 text-left text-sm font-medium text-slate-900 transition hover:border-slate-900/18 hover:bg-slate-900/6"
       >
         <span className="truncate">{current?.label ?? placeholder}</span>
         <ChevronDown
@@ -65,7 +65,7 @@ export function GlassSelect<T extends string>({
               className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm transition ${
                 active
                   ? "bg-slate-900 font-semibold text-white"
-                  : "text-slate-800 hover:bg-white/65"
+                  : "text-slate-800 hover:bg-slate-900/8 hover:text-slate-950"
               }`}
             >
               <span className="truncate">{opt.label}</span>
@@ -165,8 +165,8 @@ export function GlassDatePicker({ value, onChange }: GlassDatePickerProps) {
                   : cell.isToday
                     ? "bg-sky-500/20 font-semibold text-sky-900"
                     : cell.inCurrentMonth
-                      ? "text-slate-800 hover:bg-white/80"
-                      : "text-slate-400 hover:bg-white/50"
+                      ? "text-slate-800 hover:bg-slate-900/10 hover:text-slate-950"
+                      : "text-slate-400 hover:bg-slate-900/8 hover:text-slate-700"
               }`}
             >
               {cell.date.getDate()}
@@ -214,7 +214,7 @@ export function GlassTimePicker({
         type="button"
         disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
-        className="flex w-full items-center justify-between gap-2 rounded-full border border-white/65 bg-white/55 px-3.5 py-2 text-xs font-medium text-slate-900 transition hover:bg-white/75 disabled:opacity-40"
+        className="flex w-full items-center justify-between gap-2 rounded-full border border-white/65 bg-white/55 px-3.5 py-2 text-xs font-medium text-slate-900 transition hover:border-slate-900/18 hover:bg-slate-900/6 disabled:opacity-40"
       >
         <span className={value ? "text-slate-900" : "text-slate-500"}>
           {value || placeholder}
@@ -266,7 +266,7 @@ export function GlassTimePicker({
                   className={`w-full rounded-lg py-1 text-xs font-medium transition ${
                     selHour === h && value
                       ? "bg-slate-900 text-white"
-                      : "text-slate-800 hover:bg-white/70"
+                      : "text-slate-800 hover:bg-slate-900/10 hover:text-slate-950"
                   }`}
                 >
                   {h}
@@ -287,7 +287,7 @@ export function GlassTimePicker({
                   className={`w-full rounded-lg py-1 text-xs font-medium transition ${
                     selMin === m && value
                       ? "bg-slate-900 text-white"
-                      : "text-slate-800 hover:bg-white/70"
+                      : "text-slate-800 hover:bg-slate-900/10 hover:text-slate-950"
                   }`}
                 >
                   {m}
@@ -303,7 +303,7 @@ export function GlassTimePicker({
               onChange("");
               setOpen(false);
             }}
-            className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-white/60"
+            className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-900/10 hover:text-slate-900"
           >
             Cả ngày
           </button>
