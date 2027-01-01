@@ -1,4 +1,4 @@
-import { useMemo, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { AlertCircle, Plus } from "lucide-react";
 import type { PlanItem } from "../../lib/types";
 import {
@@ -17,6 +17,7 @@ interface PlansTimelineProps {
   monthIndex: number;
   plans: PlanItem[];
   focusBucket: "all" | "overdue" | "today" | "high" | "upcoming" | "done";
+  scrollToTodayToken?: number;
   onToggleDone: (plan: PlanItem) => void;
   onToggleStar: (plan: PlanItem) => void;
   onMoveToDate: (plan: PlanItem, dateKey: string | null) => void;
@@ -43,6 +44,7 @@ export function PlansTimeline({
   monthIndex,
   plans,
   focusBucket,
+  scrollToTodayToken = 0,
   onToggleDone,
   onToggleStar,
   onMoveToDate,
@@ -52,6 +54,31 @@ export function PlansTimeline({
 }: PlansTimelineProps) {
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+  const todayRowRef = useRef<HTMLDivElement | null>(null);
+  const todayKeyRef = toLocalDateKey(new Date());
+  const hasAutoScrolledRef = useRef(false);
+
+  // Scroll straight to "Hôm nay" on initial visit / switching into Timeline
+  useEffect(() => {
+    if (hasAutoScrolledRef.current) return;
+    if (focusBucket !== "all") return;
+    const el = todayRowRef.current;
+    if (!el) return;
+    hasAutoScrolledRef.current = true;
+    const raf = window.requestAnimationFrame(() => {
+      el.scrollIntoView({ block: "start", behavior: "auto" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [focusBucket, plans.length]);
+
+  // Smooth scroll to "Hôm nay" whenever user clicks the "Hôm nay" button
+  useEffect(() => {
+    if (scrollToTodayToken === 0) return;
+    const raf = window.requestAnimationFrame(() => {
+      todayRowRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [scrollToTodayToken]);
 
   function handleCardDragStart(
     e: DragEvent<HTMLElement>,
@@ -230,9 +257,11 @@ export function PlansTimeline({
           const isDropTarget = Boolean(
             dragState && dragOverKey === row.key && dragState.sourceKey !== row.key
           );
+          const isTodayRow = row.key === todayKeyRef;
           return (
             <div
               key={row.key}
+              ref={isTodayRow ? todayRowRef : undefined}
               onDragOver={(e) => handleRowDragOver(e, row.key)}
               onDragLeave={(e) => handleRowDragLeave(e, row.key)}
               onDrop={(e) => handleRowDrop(e, row.key)}

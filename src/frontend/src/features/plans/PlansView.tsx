@@ -758,7 +758,7 @@ export function PlansView() {
     setYear(t.getFullYear());
     setMonthIndex(t.getMonth());
     setSelectedDateKey(toLocalDateKey(t));
-    if (mode === "month" && (calendarScope === "day" || calendarScope === "week")) {
+    if (mode === "timeline" || (mode === "month" && (calendarScope === "day" || calendarScope === "week"))) {
       setScrollToNowToken((n) => n + 1);
     }
   }
@@ -1197,6 +1197,7 @@ export function PlansView() {
                 monthIndex={monthIndex}
                 plans={filteredPlans}
                 focusBucket="all"
+                scrollToTodayToken={scrollToNowToken}
                 onToggleDone={(p) => void handleToggleDone(p)}
                 onToggleStar={(p) => void handleToggleStar(p)}
                 onMoveToDate={(p, key) => void handleMoveToDate(p, key)}
