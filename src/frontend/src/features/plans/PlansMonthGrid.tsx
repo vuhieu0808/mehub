@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { Check, Plus, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { CalendarDays, Check, Plus, X } from "lucide-react";
 import { usePresenceValue } from "../../components/Motion";
 import type { PlanItem } from "../../lib/types";
 import {
   buildMonthGrid,
   comparePlans,
+  fromLocalDateKey,
   planOccursOnDateKey,
 } from "./dateUtils";
+import { PlanCard } from "./PlanCard";
 import { PRIORITY_META } from "./priority";
 
 const WEEKDAYS_LONG = [
@@ -26,8 +29,11 @@ interface PlansMonthGridProps {
   selectedDateKey: string;
   plans: PlanItem[];
   onSelectDate: (dateKey: string) => void;
+  onToggleDone: (plan: PlanItem) => void;
+  onToggleStar: (plan: PlanItem) => void;
   onEdit: (plan: PlanItem) => void;
-  onMoveToDate: (plan: PlanItem, dateKey: string) => void;
+  onMoveToDate: (plan: PlanItem, dateKey: string | null) => void;
+  onDelete: (plan: PlanItem) => void;
   onQuickAdd: (dateKey: string) => void;
 }
 
@@ -58,13 +64,18 @@ export function PlansMonthGrid({
   selectedDateKey,
   plans,
   onSelectDate,
+  onToggleDone,
+  onToggleStar,
   onEdit,
   onMoveToDate,
+  onDelete,
   onQuickAdd,
 }: PlansMonthGridProps) {
   const cells = useMemo(() => buildMonthGrid(year, monthIndex), [year, monthIndex]);
   const [overflow, setOverflow] = useState<OverflowPopoverState | null>(null);
   const { value: renderedOverflow, isExiting: overflowExiting } = usePresenceValue(overflow, 180);
+  const [dayModalKey, setDayModalKey] = useState<string | null>(null);
+  const { value: renderedDayKey, isExiting: dayModalExiting } = usePresenceValue(dayModalKey, 180);
   const popRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
@@ -124,6 +135,15 @@ export function PlansMonthGrid({
       window.removeEventListener("keydown", onEsc);
     };
   }, [overflow]);
+
+  useEffect(() => {
+    if (!dayModalKey) return;
+    function onEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setDayModalKey(null);
+    }
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [dayModalKey]);
 
   const plansByDay = useMemo(() => {
     const map = new Map<string, PlanItem[]>();
@@ -189,6 +209,15 @@ export function PlansMonthGrid({
     }
   }
 
+  function handleCellActivate(cellKey: string) {
+    if (cellKey === selectedDateKey) {
+      setOverflow(null);
+      setDayModalKey(cellKey);
+    } else {
+      onSelectDate(cellKey);
+    }
+  }
+
   function handleCellDrop(e: DragEvent<HTMLDivElement>, cellKey: string) {
     if (!dragState) return;
     e.preventDefault();
@@ -238,14 +267,14 @@ export function PlansMonthGrid({
                 key={cell.key}
                 role="button"
                 tabIndex={0}
-                onClick={() => onSelectDate(cell.key)}
+                onClick={() => handleCellActivate(cell.key)}
                 onDragOver={(e) => handleCellDragOver(e, cell.key)}
                 onDragLeave={(e) => handleCellDragLeave(e, cell.key)}
                 onDrop={(e) => handleCellDrop(e, cell.key)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    onSelectDate(cell.key);
+                    handleCellActivate(cell.key);
                   }
                 }}
                 aria-pressed={isSelected}
@@ -420,6 +449,113 @@ export function PlansMonthGrid({
               })}
             </div>
           </div>
+        );
+      })()}
+      {/* Expanded day detail modal (re-click already-selected day cell) */}
+      {renderedDayKey && (() => {
+        const date =
+          cells.find((c) => c.key === renderedDayKey)?.date ?? fromLocalDateKey(renderedDayKey);
+        const heading = formatDayShortHeading(date);
+        const items = plansByDay.get(renderedDayKey) ?? [];
+
+        return createPortal(
+          <div
+            className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[2px] ${
+              dayModalExiting ? "animate-fade-out pointer-events-none" : "animate-fade-in"
+            }`}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setDayModalKey(null);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Chi tiết ngày ${heading.dateLabel}`}
+              className={`glass-popover flex max-h-[85dvh] w-full max-w-[540px] flex-col gap-4 rounded-[28px] p-6 ${
+                dayModalExiting ? "animate-drop-out" : "animate-rise-in"
+              }`}
+            >
+              <div className="flex shrink-0 items-start justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                    {heading.weekday}
+                  </p>
+                  <div className="mt-0.5 flex items-baseline gap-2.5">
+                    <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+                      {heading.dateLabel}
+                    </h2>
+                    <span className="text-xs font-medium text-slate-500">
+                      {items.length} mục
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetKey = renderedDayKey;
+                      setDayModalKey(null);
+                      onQuickAdd(targetKey);
+                    }}
+                    className="glass-btn-primary inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-semibold"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Thêm</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDayModalKey(null)}
+                    aria-label="Đóng"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-500 transition-all duration-150 hover:scale-110 hover:bg-slate-900/8 hover:text-slate-900 hover:shadow-sm"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="plans-scroll min-h-0 flex-1 overflow-y-auto">
+                {items.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-slate-900/15 bg-white/35 py-10 text-center">
+                    <CalendarDays className="h-7 w-7 text-slate-400" />
+                    <p className="text-sm font-medium text-slate-600">
+                      Chưa có kế hoạch nào trong ngày này
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetKey = renderedDayKey;
+                        setDayModalKey(null);
+                        onQuickAdd(targetKey);
+                      }}
+                      className="glass-control inline-flex items-center gap-1 rounded-full px-4 py-1.5 text-xs font-semibold text-slate-800"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Thêm kế hoạch</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {items.map((plan) => (
+                      <PlanCard
+                        key={plan.id}
+                        plan={plan}
+                        onToggleDone={onToggleDone}
+                        onToggleStar={onToggleStar}
+                        onMoveToDate={onMoveToDate}
+                        onDelete={onDelete}
+                        onEdit={(p) => {
+                          setDayModalKey(null);
+                          onEdit(p);
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
         );
       })()}
     </div>

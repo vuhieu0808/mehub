@@ -773,8 +773,11 @@ export function PlansView() {
                 selectedDateKey={selectedDateKey}
                 plans={filteredPlans}
                 onSelectDate={setSelectedDateKey}
+                onToggleDone={(p) => void handleToggleDone(p)}
+                onToggleStar={(p) => void handleToggleStar(p)}
                 onEdit={openEditModal}
                 onMoveToDate={(p, key) => void handleMoveToDate(p, key)}
+                onDelete={(p) => void handleDelete(p)}
                 onQuickAdd={(dateKey) => openCreateModal(dateKey)}
               />
             </div>
