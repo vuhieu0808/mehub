@@ -59,7 +59,31 @@ export function PlansMonthGrid({
   const { value: renderedOverflow, isExiting: overflowExiting } = usePresenceValue(overflow, 180);
   const popRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
   const [rowHeight, setRowHeight] = useState<number>(100);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
+
+  function cancelCloseOverflow() {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }
+
+  function scheduleCloseOverflow() {
+    cancelCloseOverflow();
+    closeTimerRef.current = window.setTimeout(() => {
+      setOverflow(null);
+      closeTimerRef.current = null;
+    }, 180);
+  }
 
   useEffect(() => {
     const el = gridRef.current;
@@ -106,6 +130,7 @@ export function PlansMonthGrid({
     items: PlanItem[]
   ) {
     e.stopPropagation();
+    cancelCloseOverflow();
     const rect = e.currentTarget.getBoundingClientRect();
     const popW = 280;
     const popH = 260;
@@ -239,6 +264,8 @@ export function PlansMonthGrid({
                       <button
                         type="button"
                         onClick={(e) => openOverflow(e, cell.date, items)}
+                        onMouseEnter={(e) => openOverflow(e, cell.date, items)}
+                        onMouseLeave={scheduleCloseOverflow}
                         className="mt-auto inline-flex w-fit shrink-0 items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none text-slate-700 transition-all duration-150 hover:bg-slate-900/10 hover:text-slate-950"
                       >
                         +{overflowDesktop} mục khác
@@ -259,6 +286,8 @@ export function PlansMonthGrid({
           <div
             ref={popRef}
             style={{ top: renderedOverflow.top, left: renderedOverflow.left }}
+            onMouseEnter={cancelCloseOverflow}
+            onMouseLeave={scheduleCloseOverflow}
             className={`glass-popover fixed z-50 w-[280px] rounded-[22px] p-4 ${
               overflowExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
             }`}

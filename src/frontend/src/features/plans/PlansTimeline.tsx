@@ -100,7 +100,7 @@ export function PlansTimeline({
           <button
             type="button"
             onClick={() => onQuickAdd()}
-            className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-slate-700 hover:text-slate-900"
+            className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-slate-700 transition-all duration-150 hover:-translate-y-px hover:border-sky-500/45 hover:bg-white/95 hover:text-sky-700 hover:shadow-md"
           >
             <Plus className="h-3 w-3" />
             <span>Thêm</span>
@@ -181,7 +181,7 @@ export function PlansTimeline({
               <button
                 type="button"
                 onClick={() => onQuickAdd(row.key)}
-                className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium text-slate-800 sm:mt-2.5"
+                className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium text-slate-800 transition-all duration-150 hover:-translate-y-px hover:border-sky-500/45 hover:bg-white/95 hover:text-sky-700 hover:shadow-md sm:mt-2.5"
               >
                 <Plus className="h-3 w-3" />
                 <span>Thêm</span>
