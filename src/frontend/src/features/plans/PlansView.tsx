@@ -1018,7 +1018,7 @@ export function PlansView() {
           ) : (
             <div
               key={`mode-${calendarScope}`}
-              className={`${animateMode ? "tab-enter " : ""}lg:h-full lg:overflow-hidden`}
+              className={animateMode ? "tab-enter" : undefined}
             >
               <PlansTimeGrid
                 scope={calendarScope}

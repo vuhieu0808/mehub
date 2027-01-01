@@ -271,7 +271,7 @@ export function PlansTimeGrid({
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
 
   useEffect(() => {
-    const el = scrollRef.current;
+    const el = scrollRef.current?.closest(".plans-scroll");
     if (!el) return;
     const targetMinutes = hasTodayColumn ? Math.max(0, currentMinutes - 120) : 7 * 60;
     const scrollTop = Math.max(0, (targetMinutes / 60) * HOUR_HEIGHT - 24);
@@ -303,7 +303,18 @@ export function PlansTimeGrid({
   const visibleAllDaySegments = allDayExpanded || !hasAllDayOverflow
     ? allDaySegments
     : allDaySegments.filter((seg) => seg.lane < MAX_VISIBLE_ALL_DAY_LANES);
-  const hiddenAllDayCount = allDaySegments.length - visibleAllDaySegments.length;
+  const hiddenCountByCol = useMemo(() => {
+    const counts = Array.from({ length: days.length }, () => 0);
+    if (allDayExpanded || !hasAllDayOverflow) return counts;
+    for (const seg of allDaySegments) {
+      if (seg.lane < MAX_VISIBLE_ALL_DAY_LANES) continue;
+      for (let c = seg.startCol; c <= seg.endCol; c++) {
+        if (c >= 0 && c < counts.length) counts[c] += 1;
+      }
+    }
+    return counts;
+  }, [days.length, allDaySegments, allDayExpanded, hasAllDayOverflow]);
+  const hasAnyHiddenByCol = hiddenCountByCol.some((c) => c > 0);
 
   const gridTemplateCols =
     scope === "day"
@@ -311,9 +322,9 @@ export function PlansTimeGrid({
       : "grid-cols-[56px_repeat(7,minmax(0,1fr))]";
 
   return (
-    <div className="flex flex-col lg:h-full">
-      {/* Separate floating frosted-glass weekday + date header bar matching PlansMonthGrid */}
-      <div className="glass-surface mb-1.5 shrink-0 rounded-2xl md:pr-[18px]">
+    <div className="flex flex-col">
+      {/* Separate sticky floating frosted-glass weekday + date header bar matching PlansMonthGrid */}
+      <div className="glass-surface sticky top-0 z-30 mb-1.5 shrink-0 rounded-2xl">
         <div className={scope === "week" ? "overflow-x-auto" : ""}>
           <div
             className={`grid ${gridTemplateCols} items-center ${
@@ -367,20 +378,20 @@ export function PlansTimeGrid({
         </div>
       </div>
 
-      {/* Main scrollable all-day band + 24-hour time grid card */}
-      <div className="glass-surface flex min-h-0 flex-1 flex-col overflow-hidden rounded-[22px]">
+      {/* Main all-day band + 24-hour time grid card (scrolls via outer .plans-scroll outside the card) */}
+      <div className="glass-surface overflow-hidden rounded-[22px]">
         <div
           ref={scrollRef}
-          className="plans-scroll min-h-0 flex-1 overflow-x-auto overflow-y-auto"
+          className={scope === "week" ? "overflow-x-auto" : ""}
         >
           <div className={scope === "week" ? "min-w-[680px]" : "w-full"}>
             {/* All-day & multi-day continuous bars band */}
             {allDaySegments.length > 0 && (
               <div
-                className={`sticky top-0 z-20 grid ${gridTemplateCols} border-b border-slate-900/10 bg-white/85 backdrop-blur-md`}
+                className={`grid ${gridTemplateCols} border-b border-slate-900/10 bg-white/60`}
               >
-                {/* Clean gutter with expand chevron only when overflowing */}
-                <div className="flex items-start justify-center pt-1.5">
+                {/* Gutter expand/collapse chevron pinned at bottom so it moves with the band */}
+                <div className="flex items-end justify-center pb-1.5">
                   {hasAllDayOverflow && (
                     <button
                       type="button"
@@ -456,14 +467,31 @@ export function PlansTimeGrid({
                     })}
                   </div>
 
-                  {hasAllDayOverflow && (
-                    <button
-                      type="button"
-                      onClick={() => setAllDayExpanded((prev) => !prev)}
-                      className="mt-1 ml-1 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold text-slate-600 transition-colors duration-150 hover:bg-slate-900/10 hover:text-slate-950"
+                  {/* Per-column "+N mục khác" directly underneath each overflowing column */}
+                  {hasAnyHiddenByCol && (
+                    <div
+                      style={{
+                        gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
+                      }}
+                      className="relative mt-1 grid"
                     >
-                      {allDayExpanded ? "Thu gọn" : `+${hiddenAllDayCount} mục khác`}
-                    </button>
+                      {days.map((day, colIdx) => {
+                        const count = hiddenCountByCol[colIdx] ?? 0;
+                        return (
+                          <div key={`ad-more-${day.key}`} className="flex min-w-0 px-1">
+                            {count > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setAllDayExpanded(true)}
+                                className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none text-slate-600 transition-colors duration-150 hover:bg-slate-900/10 hover:text-slate-950"
+                              >
+                                +{count} mục khác
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               </div>
