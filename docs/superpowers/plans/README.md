@@ -9,3 +9,4 @@ Thư mục này chứa các kế hoạch triển khai chi tiết (từng task nh
 - [`2026-12-31-plans-calendar.md`](2026-12-31-plans-calendar.md) — Kế hoạch triển khai phân hệ Kế hoạch (schema + `/api/plans` + Vitest + Lịch tháng & Dòng thời gian + Liquid Glass UI, 5 task).
 
 - [`2027-01-01-notes-redesign.md`](2027-01-01-notes-redesign.md) — Kế hoạch triển khai lại phân hệ Ghi chú (`Quick Note`: `note_groups` backend + test, 2 chế độ **Bảng nhóm** & **Kho ghi chú**, popover `Hiển thị`, `Chọn nhiều`, autosave và đồng bộ `Liquid Glass UI`, 6 task).
+- [`2027-01-01-shared-items-architecture.md`](2027-01-01-shared-items-architecture.md) — Kế hoạch triển khai kiến trúc 3 bảng dùng chung (`items` + `notes` + `plans`, migration idempotent, API JOIN + dọn `items` mồ côi, unit test và verify container, 4 task).
