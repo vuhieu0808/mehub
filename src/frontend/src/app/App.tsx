@@ -37,6 +37,12 @@ interface TabItem {
 
 const TABS: TabItem[] = [
   {
+    key: "plans",
+    label: "Kế hoạch",
+    description: "Quản lý công việc và lịch trình theo dòng thời gian và tháng.",
+    icon: CalendarDays,
+  },
+  {
     key: "files",
     label: "Tệp tin",
     description: "Quản lý và tải lên tệp tin được đồng bộ trên Google Drive.",
@@ -53,12 +59,6 @@ const TABS: TabItem[] = [
     label: "Liên kết",
     description: "Lưu trữ và phân loại đường dẫn hữu ích theo thẻ.",
     icon: Link2,
-  },
-  {
-    key: "plans",
-    label: "Kế hoạch",
-    description: "Quản lý công việc và lịch trình theo dòng thời gian và tháng.",
-    icon: CalendarDays,
   },
 ];
 
@@ -78,7 +78,7 @@ export function App() {
     return Boolean(tokens?.accessToken || tokens?.refreshToken);
   });
   const [authError, setAuthError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<TabKey>("files");
+  const [activeTab, setActiveTab] = useState<TabKey>("plans");
   const [animateTab, setAnimateTab] = useState(false);
   const [motionEnabled, setMotionEnabled] = useState<boolean>(getInitialMotionEnabled);
 
