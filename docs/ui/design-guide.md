@@ -61,12 +61,12 @@ Chọn đúng mẫu bên dưới để UI phản hồi rõ ràng, thống nhất
 
 | Loại thành phần | Mức độ | Class Tailwind khuyến nghị | Ví dụ đang dùng |
 | :--- | :--- | :--- | :--- |
-| **Card nội dung bấm được** (item trong danh sách, timeline) | Rõ ràng | `transition-all duration-150 hover:-translate-y-0.5 hover:border-sky-400/45 hover:bg-white/95 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)]` | `PlanCard.tsx` |
-| **Tiêu đề bên trong card** | Nhẹ | `transition-colors duration-150 group-hover:text-sky-900` | `PlanCard.tsx` |
-| **Ô lưới lịch (trong tháng)** | Rõ ràng | `transition-all duration-150 hover:bg-white/65 hover:shadow-[inset_0_0_0_1px_rgba(14,165,233,0.35)]` | `PlansMonthGrid.tsx` |
+| **Card nội dung bấm được** (item trong danh sách, timeline) | Rõ ràng | `transition-all duration-150 hover:-translate-y-0.5 hover:border-slate-900/15 hover:bg-white/95 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)]` | `PlanCard.tsx` |
+| **Tiêu đề bên trong card** | Trung tính | Giữ nguyên màu chữ gốc `text-slate-900` (không đổi sang xanh khi hover) | `PlanCard.tsx` |
+| **Ô lưới lịch (trong tháng)** | Rõ ràng | `transition-all duration-150 hover:bg-white/65 hover:shadow-[inset_0_0_0_1px_rgba(15,23,42,0.14)]` | `PlansMonthGrid.tsx` |
 | **Ô lưới lịch (ngoài tháng)** | Nhẹ | `hover:bg-slate-900/15 hover:shadow-[inset_0_0_0_1px_rgba(15,23,42,0.18)]` | `PlansMonthGrid.tsx` |
 | **Chip sự kiện / task trên lịch** | Rõ ràng | `transition-all duration-150 hover:-translate-y-px hover:shadow-sm hover:ring-1 hover:ring-slate-900/15 hover:brightness-95` | `PlansMonthGrid.tsx` |
-| **Nút phụ `glass-control` (ví dụ `+ Thêm`)** | Rõ ràng | `transition-all duration-150 hover:-translate-y-px hover:border-sky-500/45 hover:bg-white/95 hover:text-sky-700 hover:shadow-md` | `PlansTimeline.tsx` |
+| **Nút phụ `glass-control` (ví dụ `+ Thêm`)** | Rõ ràng | `transition-all duration-150 hover:-translate-y-px hover:border-slate-900/20 hover:bg-white/95 hover:text-slate-950 hover:shadow-md` | `PlansTimeline.tsx` |
 | **Nút icon nhỏ** (checkbox, `+`, star, arrow, color dot) | Vừa | `transition-all duration-150 hover:scale-110 hover:bg-slate-900/10 hover:text-slate-950 hover:shadow-sm` (riêng Star: `hover:bg-amber-500/15 hover:text-amber-500`) | `PlanCard.tsx`, `PlansMonthGrid.tsx`, `PlansSidebar.tsx` |
 | **Mục trong menu / popover** | Vừa | `transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8` (hành động xoá: `hover:translate-x-0.5 hover:bg-rose-500/15`) | `PlanCard.tsx`, `PlansMonthGrid.tsx` |
 | **Trigger chữ phụ dạng pill** (`+N mục khác`) | Nhẹ–vừa | `inline-flex items-center rounded-full px-1.5 py-0.5 transition-all duration-150 hover:bg-slate-900/10 hover:text-slate-950` | `PlansMonthGrid.tsx` |
@@ -97,7 +97,7 @@ Tất cả animation đều tôn trọng `@media (prefers-reduced-motion: reduce
 ## 5. Ràng buộc quan trọng & Các lỗi cần tránh
 
 1. **Không lồng `backdrop-filter` khi hover:** Thẻ con nằm bên trong `.glass-surface` (ví dụ `PlanCard`) chỉ dùng nền trắng bán trong suốt (`bg-white/70 -> hover:bg-white/95`) + shadow + border, **không** gắn thêm `backdrop-blur` hay `glass-*` để tránh trình duyệt tạo Backdrop Root lồng nhau gây nháy nền.
-2. **Không dùng `hover:bg-white/40` đơn độc trên nền kính sáng:** Độ tương phản quá thấp, nhìn như không có phản hồi. Hãy ưu tiên `bg-white/65+`, `bg-slate-900/8..10`, viền `sky-400/45`, hoặc `shadow`.
+2. **Không dùng `hover:bg-white/40` đơn độc trên nền kính sáng:** Độ tương phản quá thấp, nhìn như không có phản hồi. Hãy ưu tiên `bg-white/65+`, `bg-slate-900/8..10`, viền trung tính `slate-900/15..20`, hoặc `shadow` (tránh đổi viền/chữ sang màu xanh khi hover).
 3. **Không animate `opacity`/`transform` ở thẻ cha chứa `.glass-surface`:** Dùng class `.tab-enter` ở cha để CSS animate trực tiếp từng `.glass-surface`/`.glass-chrome`.
 4. **Chống tràn ở ô lưới cố định:** Với ô grid chiều cao động (như Lịch tháng), luôn có `overflow-hidden` và tính số lượng chip theo chiều cao hàng (`ResizeObserver`) để chữ `+N mục khác` không tràn qua viền.
 5. **Nhấn mạnh tương tác bàn phím & mobile:** Mọi hover-to-open hoặc nút ẩn khi hover (`md:opacity-0 md:group-hover/cell:opacity-100`) đều phải có `focus-within` / `focus-visible` và hiển thị sẵn hoặc thao tác được bằng chạm trên mobile.

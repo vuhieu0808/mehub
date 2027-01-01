@@ -190,7 +190,7 @@ export function PlansMonthGrid({
                   isSelected
                     ? "bg-white/60 ring-1 ring-inset ring-sky-500/70"
                     : cell.inCurrentMonth
-                      ? "hover:bg-white/65 hover:shadow-[inset_0_0_0_1px_rgba(14,165,233,0.35)]"
+                      ? "hover:bg-white/65 hover:shadow-[inset_0_0_0_1px_rgba(15,23,42,0.14)]"
                       : "bg-slate-900/8 text-slate-500 hover:bg-slate-900/15 hover:shadow-[inset_0_0_0_1px_rgba(15,23,42,0.18)]"
                 }`}
               >
@@ -200,7 +200,7 @@ export function PlansMonthGrid({
                       cell.isToday
                         ? "bg-slate-900 text-white shadow-sm"
                         : cell.inCurrentMonth
-                          ? "text-slate-900 group-hover/cell:text-sky-900"
+                          ? "text-slate-900"
                           : "text-slate-500 group-hover/cell:text-slate-700"
                     }`}
                   >
@@ -213,7 +213,7 @@ export function PlansMonthGrid({
                       onQuickAdd(cell.key);
                     }}
                     aria-label={`Thêm kế hoạch ngày ${cell.date.getDate()}/${cell.date.getMonth() + 1}`}
-                    className="flex h-5 w-5 shrink-0 translate-y-0.5 items-center justify-center rounded-full border border-slate-900/15 bg-white/75 text-slate-700 opacity-70 transition-all duration-150 hover:scale-110 hover:border-sky-500/45 hover:bg-white hover:text-sky-700 hover:shadow-sm md:opacity-0 md:group-hover/cell:translate-y-0 md:group-hover/cell:opacity-100 md:group-focus-within/cell:opacity-100"
+                    className="flex h-5 w-5 shrink-0 translate-y-0.5 items-center justify-center rounded-full border border-slate-900/15 bg-white/75 text-slate-700 opacity-70 transition-all duration-150 hover:scale-110 hover:border-slate-900/25 hover:bg-white hover:text-slate-950 hover:shadow-sm md:opacity-0 md:group-hover/cell:translate-y-0 md:group-hover/cell:opacity-100 md:group-focus-within/cell:opacity-100"
                   >
                     <Plus className="h-3 w-3" />
                   </button>

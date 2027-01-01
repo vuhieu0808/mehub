@@ -92,7 +92,7 @@ export function PlanCard({
     <>
       <article
         onClick={() => onEdit(plan)}
-        className={`group flex cursor-pointer items-start gap-3 rounded-2xl border border-white/75 bg-white/70 px-3.5 py-3 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] transition-all duration-150 hover:-translate-y-0.5 hover:border-sky-400/45 hover:bg-white/95 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] ${meta.borderClass} ${
+        className={`group flex cursor-pointer items-start gap-3 rounded-2xl border border-white/75 bg-white/70 px-3.5 py-3 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] transition-all duration-150 hover:-translate-y-0.5 hover:border-slate-900/15 hover:bg-white/95 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] ${meta.borderClass} ${
           isDone ? "opacity-55 hover:opacity-80" : ""
         }`}
       >
@@ -124,8 +124,8 @@ export function PlanCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <h3
-              className={`text-sm font-semibold transition-colors duration-150 ${
-                isDone ? "line-through text-slate-600" : "text-slate-900 group-hover:text-sky-900"
+              className={`text-sm font-semibold ${
+                isDone ? "line-through text-slate-600" : "text-slate-900"
               }`}
             >
               {plan.title}
