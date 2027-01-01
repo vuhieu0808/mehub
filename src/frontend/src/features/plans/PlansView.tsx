@@ -499,7 +499,7 @@ export function PlansView() {
 
       {/* Right column: pinned month header + toolbar, scrollable inner calendar/timeline */}
       <div className="flex min-w-0 flex-1 flex-col gap-3.5 lg:min-h-0">
-        <div className="shrink-0 space-y-3.5">
+        <div className="shrink-0 space-y-3.5 md:pr-[18px]">
           <h2 className="text-2xl font-bold leading-8 tracking-tight text-slate-900">
             {formatMonthTitle(year, monthIndex)}
           </h2>

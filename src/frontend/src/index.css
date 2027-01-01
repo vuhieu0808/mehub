@@ -186,8 +186,8 @@
   background: rgba(15, 23, 42, 0.45);
 }
 
-/* Keep Plans cards flush with the toolbar right edge while placing a clear, grabbable
-   scrollbar outside the card on desktop (10px scrollbar + 8px gap = 18px offset). */
+/* Keep Plans cards flush with the toolbar right edge (toolbar gets md:pr-[18px]) while placing
+   a clear, grabbable 10px scrollbar beside the card on desktop (8px gap + 10px scrollbar). */
 .plans-scroll {
   scrollbar-gutter: stable;
 }
@@ -195,11 +195,24 @@
 @media (min-width: 768px) {
   .plans-scroll {
     padding-right: 8px;
-    margin-right: -18px;
   }
 
   .plans-scroll::-webkit-scrollbar {
     width: 10px;
+  }
+
+  .plans-scroll::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.28);
+    border-radius: 9999px;
+  }
+
+  .plans-scroll::-webkit-scrollbar-thumb {
+    background: rgba(15, 23, 42, 0.34);
+    border-radius: 9999px;
+  }
+
+  .plans-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(15, 23, 42, 0.52);
   }
 }
 
