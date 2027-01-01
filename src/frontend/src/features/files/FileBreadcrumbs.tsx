@@ -242,6 +242,18 @@ export function FileBreadcrumbs({
               aria-expanded={openMenu === "hidden"}
               onMouseEnter={() => showMenu("hidden")}
               onMouseLeave={scheduleClose}
+              onDragEnter={() => {
+                clearCloseTimer();
+                showMenu("hidden");
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                clearCloseTimer();
+                if (openMenu !== "hidden") {
+                  showMenu("hidden");
+                }
+              }}
+              onDragLeave={scheduleClose}
               onClick={() => {
                 if (openMenu === "hidden") {
                   closeMenuNow();
@@ -366,6 +378,24 @@ export function FileBreadcrumbs({
             }
             onMouseEnter={activeMenuKind === "hidden" ? clearCloseTimer : undefined}
             onMouseLeave={activeMenuKind === "hidden" ? scheduleClose : undefined}
+            onDragEnter={activeMenuKind === "hidden" ? clearCloseTimer : undefined}
+            onDragOver={
+              activeMenuKind === "hidden"
+                ? (e) => {
+                    e.preventDefault();
+                    clearCloseTimer();
+                  }
+                : undefined
+            }
+            onDragLeave={
+              activeMenuKind === "hidden"
+                ? (e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      scheduleClose();
+                    }
+                  }
+                : undefined
+            }
             style={{ top: coords.top, left: coords.left, minWidth: 220 }}
             className={`glass-popover fixed z-[110] max-h-72 max-w-[300px] overflow-y-auto rounded-2xl p-1.5 ${
               isExiting
@@ -374,21 +404,45 @@ export function FileBreadcrumbs({
             }`}
           >
             {activeMenuKind === "hidden" &&
-              hiddenCrumbs.map((crumb) => (
-                <button
-                  key={crumb.id}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    closeMenuNow();
-                    onNavigate(crumb.id);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8 hover:text-slate-950"
-                >
-                  <Folder className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                  <span className="min-w-0 flex-1 truncate">{crumb.name}</span>
-                </button>
-              ))}
+              hiddenCrumbs.map((crumb) => {
+                const targetKey = `crumb-${crumb.id}`;
+                const isDropActive = dropTargetKey === targetKey;
+                return (
+                  <button
+                    key={crumb.id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      closeMenuNow();
+                      onNavigate(crumb.id);
+                    }}
+                    onDragOver={(e) => {
+                      if (!canDropOn(crumb.id)) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      clearCloseTimer();
+                      e.dataTransfer.dropEffect = "move";
+                      onDragTargetChange(targetKey);
+                    }}
+                    onDragLeave={() => {
+                      if (dropTargetKey === targetKey) onDragTargetChange(null);
+                    }}
+                    onDrop={(e) => {
+                      e.stopPropagation();
+                      closeMenuNow();
+                      onDropOn(e, crumb.id);
+                    }}
+                    className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition-all duration-150 ${
+                      isDropActive
+                        ? "bg-sky-500/15 font-semibold text-sky-800 ring-2 ring-sky-500/50"
+                        : "text-slate-700 hover:translate-x-0.5 hover:bg-slate-900/8 hover:text-slate-950"
+                    }`}
+                  >
+                    <Folder className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                    <span className="min-w-0 flex-1 truncate">{crumb.name}</span>
+                  </button>
+                );
+              })}
 
             {(activeMenuKind === "home" || activeMenuKind === "current") && (
               <>
