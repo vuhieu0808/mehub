@@ -24,6 +24,7 @@ import {
   toLocalDateKey,
 } from "./dateUtils";
 import { GlassDatePicker } from "./GlassPickers";
+import { PRIORITY_META } from "./priority";
 
 export type SidebarTab = "backlog" | "reminder";
 
@@ -411,14 +412,18 @@ export function PlansSidebar({
             {items.map((plan) => {
               const isDone = plan.status === "done";
               const isStarred = plan.priority === 1 || plan.priority === 2;
+              const overdue = isPlanOverdue(plan);
+              const meta = PRIORITY_META[plan.priority];
               const dateLabel = formatShortVN(plan.kind === "task" ? plan.dueAt : plan.startAt);
               return (
                 <div
                   key={`${key}-${plan.id}`}
                   onClick={() => onEdit(plan)}
-                  className={`flex cursor-pointer items-center gap-2 rounded-2xl border border-white/60 bg-white/50 px-2.5 py-2 transition hover:bg-white/70 ${
-                    isDone ? "opacity-65" : ""
-                  }`}
+                  className={`flex cursor-pointer items-center gap-2 rounded-2xl border px-2.5 py-2 transition-all duration-150 hover:-translate-y-px hover:shadow-sm ${
+                    overdue
+                      ? "border-rose-500/35 border-l-[3px] border-l-rose-500 bg-rose-500/8"
+                      : `border-white/60 bg-white/50 hover:bg-white/70 ${meta.borderClass}`
+                  } ${isDone ? "opacity-65" : ""}`}
                 >
                   <button
                     type="button"
@@ -427,25 +432,44 @@ export function PlansSidebar({
                       onToggleDone(plan);
                     }}
                     aria-label={isDone ? "Đánh dấu chưa xong" : "Đánh dấu xong"}
-                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition ${
                       isDone
                         ? "border-emerald-700 bg-emerald-700 text-white"
-                        : "border-slate-500 bg-white/60 hover:border-slate-900"
+                        : overdue
+                          ? "border-rose-500 bg-white/60 text-rose-600"
+                          : `${meta.ringClass} bg-white/60`
                     }`}
                   >
                     {isDone && <Check className="h-2.5 w-2.5 stroke-[3]" />}
                   </button>
 
                   <div className="min-w-0 flex-1">
-                    <p
-                      className={`truncate text-xs font-medium ${
-                        isDone ? "text-slate-600 line-through" : "text-slate-900"
-                      }`}
-                    >
-                      {plan.title}
-                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <p
+                        className={`min-w-0 truncate text-xs font-medium ${
+                          isDone ? "text-slate-600 line-through" : "text-slate-900"
+                        }`}
+                      >
+                        {plan.title}
+                      </p>
+                      <span
+                        className={`inline-flex shrink-0 items-center rounded-full border px-1.5 py-[1px] text-[9px] font-semibold leading-none ${
+                          overdue
+                            ? "border-rose-500/30 bg-rose-500/15 text-rose-700"
+                            : meta.badgeClass
+                        }`}
+                      >
+                        {meta.code}
+                      </span>
+                    </div>
                     {dateLabel && (
-                      <p className="truncate text-[10px] text-slate-600">{dateLabel}</p>
+                      <p
+                        className={`truncate text-[10px] ${
+                          overdue ? "font-medium text-rose-700" : "text-slate-600"
+                        }`}
+                      >
+                        {dateLabel}
+                      </p>
                     )}
                   </div>
 

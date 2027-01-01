@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { Check, Loader2, Trash2, X } from "lucide-react";
-import { useAnimatedPresence } from "../../components/Motion";
+import { Calendar, Check, Loader2, Plus, Trash2, X } from "lucide-react";
+import { AnimatedPanel, useAnimatedPresence } from "../../components/Motion";
 import type { PlanItem, PlanKind, PlanPriority, PlanStatus } from "../../lib/types";
 import { addDays, endOfLocalDay, fromLocalDateKey, toLocalDateKey } from "./dateUtils";
 import {
@@ -395,7 +395,7 @@ export function PlanModal({
                 ))}
               </div>
 
-              {dateChoice === "other" && showStartDatePicker && (
+              <AnimatedPanel open={dateChoice === "other" && showStartDatePicker}>
                 <GlassDatePicker
                   value={dateKey}
                   onChange={(nextKey) => {
@@ -404,7 +404,7 @@ export function PlanModal({
                     setShowStartDatePicker(false);
                   }}
                 />
-              )}
+              </AnimatedPanel>
               {dateChoice === "none" && (
                 <p className="mt-1.5 text-xs text-slate-500">
                   Lưu vào nhóm trong Kho công việc (không gắn ngày).
@@ -412,39 +412,52 @@ export function PlanModal({
               )}
 
               {kind === "event" && dateChoice !== "none" && (
-                <div className="mt-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowStartDatePicker(false);
-                        if (!endDateKey) {
-                          setEndDateKey(toLocalDateKey(addDays(fromLocalDateKey(dateKey), 1)));
-                          setShowEndDatePicker(true);
-                        } else {
-                          setShowEndDatePicker((prev) => !prev);
-                        }
-                      }}
-                      className="text-[11px] font-semibold text-sky-700 hover:underline"
-                    >
-                      {endDateKey
-                        ? `Kết thúc: ${formatShortDateLabel(endDateKey)}`
-                        : "+ Ngày kết thúc"}
-                    </button>
-                    {endDateKey && (
+                <div className="mt-3">
+                  <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                    Ngày kết thúc
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {endDateKey ? (
+                      <div className="inline-flex items-center gap-1 rounded-full border border-white/65 bg-white/60 p-0.5 pl-3 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.12)] transition hover:bg-white/80">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowStartDatePicker(false);
+                            setShowEndDatePicker((prev) => !prev);
+                          }}
+                          className="inline-flex items-center gap-1.5 py-1 text-xs font-semibold text-slate-800"
+                        >
+                          <Calendar className="h-3.5 w-3.5 text-sky-600" />
+                          <span>{formatShortDateLabel(endDateKey)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEndDateKey("");
+                            setShowEndDatePicker(false);
+                          }}
+                          aria-label="Bỏ ngày kết thúc"
+                          className="flex h-6 w-6 items-center justify-center rounded-full text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-700"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
                         onClick={() => {
-                          setEndDateKey("");
-                          setShowEndDatePicker(false);
+                          setShowStartDatePicker(false);
+                          setEndDateKey(toLocalDateKey(addDays(fromLocalDateKey(dateKey), 1)));
+                          setShowEndDatePicker(true);
                         }}
-                        className="text-[11px] font-medium text-slate-500 hover:text-slate-800"
+                        className="glass-control inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition-all duration-150 hover:-translate-y-px hover:shadow-sm"
                       >
-                        Bỏ
+                        <Plus className="h-3.5 w-3.5 text-sky-600" />
+                        <span>Thêm ngày kết thúc</span>
                       </button>
                     )}
                   </div>
-                  {showEndDatePicker && endDateKey && (
+                  <AnimatedPanel open={Boolean(showEndDatePicker && endDateKey)}>
                     <GlassDatePicker
                       value={endDateKey}
                       onChange={(nextKey) => {
@@ -452,7 +465,7 @@ export function PlanModal({
                         setShowEndDatePicker(false);
                       }}
                     />
-                  )}
+                  </AnimatedPanel>
                 </div>
               )}
             </div>

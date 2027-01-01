@@ -247,9 +247,16 @@ export function GlassTimePicker({
         open={open && !disabled}
         className="glass-popover absolute right-0 z-50 mt-1.5 w-[184px] rounded-2xl p-2"
       >
+        <div className="mb-1 grid grid-cols-2 gap-1.5">
+          <p className="text-center text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
+            Giờ
+          </p>
+          <p className="text-center text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
+            Phút
+          </p>
+        </div>
         <div className="grid grid-cols-2 gap-1.5">
           <div className="max-h-44 overflow-y-auto pr-0.5">
-            <p className="mb-1 text-center text-[10px] font-semibold text-slate-500">Giờ</p>
             <div className="space-y-0.5">
               {HOURS.map((h) => (
                 <button
@@ -268,7 +275,6 @@ export function GlassTimePicker({
             </div>
           </div>
           <div className="max-h-44 overflow-y-auto pr-0.5">
-            <p className="mb-1 text-center text-[10px] font-semibold text-slate-500">Phút</p>
             <div className="space-y-0.5">
               {MINUTES.map((m) => (
                 <button
