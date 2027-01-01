@@ -422,10 +422,10 @@ export function PlansTimeGrid({
       {/* Separate pinned header stack above the scroll viewport so nothing ever scrolls behind the rounded corners */}
       <div className="mb-1.5 flex shrink-0 flex-col gap-1.5 md:pr-[18px]">
         <div className="glass-surface rounded-2xl">
-          <div className={scope === "week" ? "overflow-x-auto" : ""}>
+          <div className={scope === "week" ? "overflow-x-auto overflow-y-hidden" : ""}>
             <div
               className={`grid ${gridTemplateCols} items-center ${
-                scope === "week" ? "min-w-[680px]" : "w-full"
+                scope === "week" ? "min-w-[680px] lg:min-w-0" : "w-full"
               }`}
             >
               <div className="flex h-full items-center justify-center text-[10px] font-semibold tracking-wide text-slate-500">
@@ -489,10 +489,10 @@ export function PlansTimeGrid({
         {/* Sticky all-day & multi-day continuous bars band with smooth expand/collapse */}
         {allDaySegments.length > 0 && (
           <div className="glass-surface overflow-hidden rounded-2xl">
-            <div className={scope === "week" ? "overflow-x-auto" : ""}>
+            <div className={scope === "week" ? "overflow-x-auto overflow-y-hidden" : ""}>
               <div
                 className={`grid ${gridTemplateCols} ${
-                  scope === "week" ? "min-w-[680px]" : "w-full"
+                  scope === "week" ? "min-w-[680px] lg:min-w-0" : "w-full"
                 }`}
               >
                 {/* Gutter expand/collapse chevron pinned at bottom so it moves with the band */}
@@ -675,9 +675,9 @@ export function PlansTimeGrid({
           <div className="overflow-hidden rounded-[22px]">
             <div
               ref={scrollRef}
-              className={scope === "week" ? "overflow-x-auto" : ""}
+              className={scope === "week" ? "overflow-x-auto overflow-y-hidden" : ""}
             >
-              <div className={scope === "week" ? "min-w-[680px]" : "w-full"}>
+              <div className={scope === "week" ? "min-w-[680px] lg:min-w-0" : "w-full"}>
 
           {/* 24-hour time grid body */}
           <div className={`grid ${gridTemplateCols}`} style={{ height: TOTAL_HEIGHT }}>
