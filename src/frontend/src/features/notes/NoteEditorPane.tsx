@@ -3,6 +3,7 @@ import { ArrowLeft, Check, Loader2, Pin, Save, Trash2 } from "lucide-react";
 import type { NoteGroup, NoteItem } from "../../lib/types";
 import { NoteGroupSelect } from "./NoteGroupSelect";
 import type { NoteFormPayload } from "./NoteModal";
+import { NotePlanActions } from "./NotePlanActions";
 import { buildNoteTags, parseExtraTags } from "./noteUtils";
 
 interface NoteEditorPaneProps {
@@ -273,7 +274,13 @@ export function NoteEditorPane({
         className="plans-scroll mt-3 min-h-[220px] flex-1 resize-none bg-transparent text-sm leading-relaxed text-slate-700 placeholder:text-slate-400 focus:outline-none"
       />
 
-      <div className="mt-3 border-t border-slate-900/8 pt-3">
+      <div className="mt-3 space-y-2.5 border-t border-slate-900/8 pt-3">
+        <NotePlanActions
+          title={title}
+          content={content}
+          isPinned={isPinned}
+          onError={(msg) => setValidationMsg(msg)}
+        />
         <input
           type="text"
           value={extraTagsInput}

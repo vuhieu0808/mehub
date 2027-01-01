@@ -4,6 +4,7 @@ import { Loader2, Pin, Trash2, X } from "lucide-react";
 import { useAnimatedPresence } from "../../components/Motion";
 import type { NoteGroup, NoteItem } from "../../lib/types";
 import { NoteGroupSelect } from "./NoteGroupSelect";
+import { NotePlanActions } from "./NotePlanActions";
 import { buildNoteTags, parseExtraTags } from "./noteUtils";
 
 export interface NoteFormPayload {
@@ -226,6 +227,16 @@ export function NoteModal({
             {displayedError}
           </div>
         )}
+
+        <div className="border-t border-slate-900/8 pt-3">
+          <NotePlanActions
+            title={title}
+            content={content}
+            isPinned={isPinned}
+            disabled={saving}
+            onError={(msg) => setLocalError(msg)}
+          />
+        </div>
 
         <div className="flex justify-end gap-2 pt-1">
           <button
