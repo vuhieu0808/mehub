@@ -17,6 +17,7 @@ export interface FileItem {
 
 export interface NoteItem {
   id: string;
+  itemId?: string;
   title: string;
   content: string;
   tags: string[];
@@ -41,6 +42,7 @@ export type PlanStatus = "todo" | "in_progress" | "done";
 
 export interface PlanItem {
   id: string;
+  itemId?: string;
   kind: PlanKind;
   title: string;
   description: string | null;

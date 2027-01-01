@@ -42,7 +42,7 @@ export function NotePlanActions({
     setTodayPlan(null);
 
     apiFetch<{ plans: PlanItem[] }>(
-      `/api/plans?noteId=${encodeURIComponent(noteId)}&includeUnscheduled=true&includeOverdue=true`,
+      `/api/plans?itemId=${encodeURIComponent(noteId)}&includeUnscheduled=true&includeOverdue=true`,
       { signal: controller.signal }
     )
       .then((res) => {
@@ -122,7 +122,7 @@ export function NotePlanActions({
           allDay: true,
           dueAt: kind === "today" ? todayIso : null,
           tags,
-          noteId,
+          itemId: noteId,
         }),
       });
 

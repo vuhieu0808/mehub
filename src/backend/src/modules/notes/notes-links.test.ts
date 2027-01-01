@@ -10,11 +10,18 @@ const env = parseEnv({
   JWT_REFRESH_SECRET: "b".repeat(32),
 });
 
-interface MockNote {
+interface MockItem {
   id: string;
   user_id: unknown;
   title: string;
-  content: string;
+  body: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface MockNote {
+  item_id: string;
+  user_id: unknown;
   tags: string[];
   is_pinned: boolean;
   created_at: string;
@@ -37,6 +44,7 @@ function createDb(): DbClient {
     { id: "u1", email: "a@test.local", display_name: "A", role: "member", is_active: true },
     { id: "u2", email: "b@test.local", display_name: "B", role: "member", is_active: true },
   ];
+  const items: MockItem[] = [];
   const notes: MockNote[] = [];
   const links: MockLink[] = [];
 
@@ -47,55 +55,112 @@ function createDb(): DbClient {
         const found = users.filter((u) => u.id === params[0]);
         return { rows: found as T[], rowCount: found.length };
       }
-      if (sql.startsWith("insert into notes")) {
-        const id = `10000000-0000-0000-0000-${String(notes.length + 1).padStart(12, "0")}`;
-        const row: MockNote = {
+      if (sql.startsWith("insert into items")) {
+        const id = `10000000-0000-0000-0000-${String(items.length + 1).padStart(12, "0")}`;
+        const now = new Date().toISOString();
+        const row: MockItem = {
           id,
           user_id: params[0],
           title: String(params[1]),
-          content: String(params[2]),
-          tags: (params[3] as string[]) ?? [],
-          is_pinned: Boolean(params[4]),
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
+          body: String(params[2]),
+          created_at: now,
+          updated_at: now,
+        };
+        items.push(row);
+        return { rows: [row] as T[], rowCount: 1 };
+      }
+      if (sql.startsWith("update items set title = coalesce")) {
+        const item = items.find((i) => i.id === params[2] && i.user_id === params[3]);
+        if (!item) return { rows: [] as T[], rowCount: 0 };
+        if (params[0] !== null) item.title = String(params[0]);
+        if (params[1] !== null) item.body = String(params[1]);
+        item.updated_at = new Date().toISOString();
+        return { rows: [item] as T[], rowCount: 1 };
+      }
+      if (sql.startsWith("delete from items where id = $1")) {
+        const idx = items.findIndex((i) => i.id === params[0]);
+        if (idx === -1) return { rows: [] as T[], rowCount: 0 };
+        items.splice(idx, 1);
+        return { rows: [{ id: params[0] }] as T[], rowCount: 1 };
+      }
+      if (sql.startsWith("insert into notes")) {
+        const now = new Date().toISOString();
+        const row: MockNote = {
+          item_id: String(params[0]),
+          user_id: params[1],
+          tags: (params[2] as string[]) ?? [],
+          is_pinned: Boolean(params[3]),
+          created_at: now,
+          updated_at: now,
         };
         notes.push(row);
         return { rows: [row] as T[], rowCount: 1 };
       }
-      if (sql.includes("from notes where user_id = $1")) {
-        let rows = notes.filter((n) => n.user_id === params[0]);
+      if (sql.includes("from notes n join items i on i.id = n.item_id where n.item_id = $1 and n.user_id = $2")) {
+        const note = notes.find((n) => n.item_id === params[0] && n.user_id === params[1]);
+        if (!note) return { rows: [] as T[], rowCount: 0 };
+        const item = items.find((i) => i.id === note.item_id);
+        if (!item) return { rows: [] as T[], rowCount: 0 };
+        return {
+          rows: [
+            {
+              item_id: note.item_id,
+              tags: note.tags,
+              is_pinned: note.is_pinned,
+              title: item.title,
+              body: item.body,
+              created_at: item.created_at,
+              updated_at: item.updated_at,
+            },
+          ] as T[],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes("from notes n join items i on i.id = n.item_id where n.user_id = $1")) {
+        let rows = notes
+          .filter((n) => n.user_id === params[0])
+          .map((n) => {
+            const item = items.find((i) => i.id === n.item_id)!;
+            return {
+              item_id: n.item_id,
+              tags: n.tags,
+              is_pinned: n.is_pinned,
+              title: item.title,
+              body: item.body,
+              created_at: item.created_at,
+              updated_at: item.updated_at,
+            };
+          });
         let paramIdx = 1;
         if (sql.includes("ilike")) {
           const pattern = String(params[paramIdx++]).slice(1, -1).toLowerCase();
           rows = rows.filter(
             (n) =>
               n.title.toLowerCase().includes(pattern) ||
-              n.content.toLowerCase().includes(pattern)
+              n.body.toLowerCase().includes(pattern)
           );
         }
-        if (sql.includes("= any(tags)")) {
+        if (sql.includes("= any(n.tags)")) {
           const tag = String(params[paramIdx++]);
           rows = rows.filter((n) => n.tags.includes(tag));
         }
         return { rows: rows as T[], rowCount: rows.length };
       }
       if (sql.startsWith("update notes set")) {
-        const id = params[4];
-        const userId = params[5];
-        const note = notes.find((n) => n.id === id && n.user_id === userId);
+        const id = params[2];
+        const userId = params[3];
+        const note = notes.find((n) => n.item_id === id && n.user_id === userId);
         if (!note) return { rows: [] as T[], rowCount: 0 };
-        if (params[0] !== null) note.title = String(params[0]);
-        if (params[1] !== null) note.content = String(params[1]);
-        if (params[2] !== null) note.tags = params[2] as string[];
-        if (params[3] !== null) note.is_pinned = Boolean(params[3]);
+        if (params[0] !== null) note.tags = params[0] as string[];
+        if (params[1] !== null) note.is_pinned = Boolean(params[1]);
         note.updated_at = new Date().toISOString();
         return { rows: [note] as T[], rowCount: 1 };
       }
-      if (sql.startsWith("delete from notes where id = $1 and user_id = $2")) {
-        const idx = notes.findIndex((n) => n.id === params[0] && n.user_id === params[1]);
+      if (sql.startsWith("delete from notes where item_id = $1 and user_id = $2")) {
+        const idx = notes.findIndex((n) => n.item_id === params[0] && n.user_id === params[1]);
         if (idx === -1) return { rows: [] as T[], rowCount: 0 };
-        notes.splice(idx, 1);
-        return { rows: [{ id: params[0] }] as T[], rowCount: 1 };
+        const [removed] = notes.splice(idx, 1);
+        return { rows: [{ item_id: removed.item_id }] as T[], rowCount: 1 };
       }
       if (sql.startsWith("insert into links")) {
         const id = `20000000-0000-0000-0000-${String(links.length + 1).padStart(12, "0")}`;

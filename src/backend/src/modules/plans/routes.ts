@@ -16,7 +16,7 @@ const tagsSchema = z
 const createPlanSchema = z.object({
   kind: planKindSchema,
   title: z.string().trim().min(1).max(200),
-  description: z.string().max(4000).nullable().optional(),
+  description: z.string().max(100000).nullable().optional(),
   priority: z.number().int().min(1).max(4).default(3),
   status: planStatusSchema.default("todo"),
   allDay: z.boolean().default(false),
@@ -24,6 +24,7 @@ const createPlanSchema = z.object({
   endAt: isoDateSchema.nullable().optional(),
   dueAt: isoDateSchema.nullable().optional(),
   tags: tagsSchema,
+  itemId: z.string().uuid().nullable().optional(),
   noteId: z.string().uuid().nullable().optional(),
 });
 
@@ -42,15 +43,23 @@ const listPlansQuerySchema = z.object({
   priority: z.string().optional(),
   status: z.enum(["todo", "in_progress", "done", "active"]).optional(),
   tag: z.string().optional(),
+  itemId: z.string().uuid().optional(),
   noteId: z.string().uuid().optional(),
   q: z.string().optional(),
 });
 
-interface PlanRow {
+interface ItemRow {
   id: string;
-  kind: "task" | "event";
   title: string;
-  description: string | null;
+  body: string;
+  created_at: string | Date;
+  updated_at: string | Date;
+}
+
+interface PlanMetaRow {
+  id: string;
+  item_id: string;
+  kind: "task" | "event";
   priority: number;
   status: "todo" | "in_progress" | "done";
   all_day: boolean;
@@ -58,9 +67,13 @@ interface PlanRow {
   end_at: string | Date | null;
   due_at: string | Date | null;
   tags: string[] | null;
-  note_id?: string | null;
   created_at: string | Date;
   updated_at: string | Date;
+}
+
+interface PlanRow extends PlanMetaRow {
+  title: string;
+  body: string;
 }
 
 function toIso(value: string | Date): string;
@@ -73,9 +86,11 @@ function toIso(value: string | Date | null): string | null {
 function mapPlan(row: PlanRow) {
   return {
     id: row.id,
+    itemId: row.item_id,
+    noteId: row.item_id,
     kind: row.kind,
     title: row.title,
-    description: row.description ?? null,
+    description: row.body || null,
     priority: row.priority as 1 | 2 | 3 | 4,
     status: row.status,
     allDay: row.all_day,
@@ -83,7 +98,6 @@ function mapPlan(row: PlanRow) {
     endAt: toIso(row.end_at),
     dueAt: toIso(row.due_at),
     tags: row.tags ?? [],
-    noteId: row.note_id ?? null,
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
   };
@@ -138,34 +152,35 @@ export function registerPlanRoutes(
     }
 
     const params: unknown[] = [request.authUser!.id];
-    const conditions = ["user_id = $1"];
+    const conditions = ["p.user_id = $1"];
 
     if (query.kind) {
       params.push(query.kind);
-      conditions.push(`kind = $${params.length}`);
+      conditions.push(`p.kind = $${params.length}`);
     }
     if (priorities.length > 0) {
       params.push(priorities);
-      conditions.push(`priority = ANY($${params.length}::smallint[])`);
+      conditions.push(`p.priority = ANY($${params.length}::smallint[])`);
     }
     if (query.status === "active") {
-      conditions.push(`status IN ('todo', 'in_progress')`);
+      conditions.push(`p.status IN ('todo', 'in_progress')`);
     } else if (query.status) {
       params.push(query.status);
-      conditions.push(`status = $${params.length}`);
+      conditions.push(`p.status = $${params.length}`);
     }
     if (query.tag?.trim()) {
       params.push(query.tag.trim());
-      conditions.push(`$${params.length} = ANY(tags)`);
+      conditions.push(`$${params.length} = ANY(p.tags)`);
     }
-    if (query.noteId) {
-      params.push(query.noteId);
-      conditions.push(`note_id = $${params.length}`);
+    const filterItemId = query.itemId ?? query.noteId;
+    if (filterItemId) {
+      params.push(filterItemId);
+      conditions.push(`p.item_id = $${params.length}`);
     }
     if (query.q?.trim()) {
       params.push(`%${query.q.trim()}%`);
       conditions.push(
-        `(title ILIKE $${params.length} OR COALESCE(description, '') ILIKE $${params.length})`
+        `(i.title ILIKE $${params.length} OR i.body ILIKE $${params.length})`
       );
     }
 
@@ -180,51 +195,53 @@ export function registerPlanRoutes(
         params.push(query.to);
         const toIdx = params.length;
         rangeBranches.push(
-          `(kind = 'event' AND start_at <= $${toIdx} AND COALESCE(end_at, start_at) >= $${fromIdx})`
+          `(p.kind = 'event' AND p.start_at <= $${toIdx} AND COALESCE(p.end_at, p.start_at) >= $${fromIdx})`
         );
         rangeBranches.push(
-          `(kind = 'task' AND due_at IS NOT NULL AND due_at >= $${fromIdx} AND due_at <= $${toIdx})`
+          `(p.kind = 'task' AND p.due_at IS NOT NULL AND p.due_at >= $${fromIdx} AND p.due_at <= $${toIdx})`
         );
         if (includeOverdue) {
           rangeBranches.push(
-            `(kind = 'task' AND status <> 'done' AND due_at IS NOT NULL AND due_at < $${fromIdx})`
+            `(p.kind = 'task' AND p.status <> 'done' AND p.due_at IS NOT NULL AND p.due_at < $${fromIdx})`
           );
         }
       } else if (query.from) {
         params.push(query.from);
         const fromIdx = params.length;
-        rangeBranches.push(`(kind = 'event' AND COALESCE(end_at, start_at) >= $${fromIdx})`);
-        rangeBranches.push(`(kind = 'task' AND due_at IS NOT NULL AND due_at >= $${fromIdx})`);
+        rangeBranches.push(`(p.kind = 'event' AND COALESCE(p.end_at, p.start_at) >= $${fromIdx})`);
+        rangeBranches.push(`(p.kind = 'task' AND p.due_at IS NOT NULL AND p.due_at >= $${fromIdx})`);
         if (includeOverdue) {
           rangeBranches.push(
-            `(kind = 'task' AND status <> 'done' AND due_at IS NOT NULL AND due_at < $${fromIdx})`
+            `(p.kind = 'task' AND p.status <> 'done' AND p.due_at IS NOT NULL AND p.due_at < $${fromIdx})`
           );
         }
       } else if (query.to) {
         params.push(query.to);
         const toIdx = params.length;
-        rangeBranches.push(`(kind = 'event' AND start_at <= $${toIdx})`);
-        rangeBranches.push(`(kind = 'task' AND due_at IS NOT NULL AND due_at <= $${toIdx})`);
+        rangeBranches.push(`(p.kind = 'event' AND p.start_at <= $${toIdx})`);
+        rangeBranches.push(`(p.kind = 'task' AND p.due_at IS NOT NULL AND p.due_at <= $${toIdx})`);
         if (includeOverdue) {
           rangeBranches.push(
-            `(kind = 'task' AND status <> 'done' AND due_at IS NOT NULL AND due_at < now())`
+            `(p.kind = 'task' AND p.status <> 'done' AND p.due_at IS NOT NULL AND p.due_at < now())`
           );
         }
       }
       if (includeUnscheduled) {
-        rangeBranches.push(`(kind = 'task' AND due_at IS NULL)`);
+        rangeBranches.push(`(p.kind = 'task' AND p.due_at IS NULL)`);
       }
       if (rangeBranches.length > 0) {
         conditions.push(`(${rangeBranches.join(" OR ")})`);
       }
     } else if (!includeUnscheduled) {
-      conditions.push(`(kind = 'event' OR due_at IS NOT NULL)`);
+      conditions.push(`(p.kind = 'event' OR p.due_at IS NOT NULL)`);
     }
 
     const res = await db.query<PlanRow>(
-      `SELECT * FROM plans
+      `SELECT p.id, p.item_id, p.kind, p.priority, p.status, p.all_day, p.start_at, p.end_at, p.due_at, p.tags, p.created_at, i.title, i.body, i.updated_at
+       FROM plans p
+       JOIN items i ON i.id = p.item_id
        WHERE ${conditions.join(" AND ")}
-       ORDER BY (status = 'done') ASC, priority ASC, COALESCE(due_at, start_at) ASC NULLS LAST, created_at DESC`,
+       ORDER BY (p.status = 'done') ASC, p.priority ASC, COALESCE(p.due_at, p.start_at) ASC NULLS LAST, p.created_at DESC`,
       params
     );
     return { plans: res.rows.map(mapPlan) };
@@ -244,15 +261,41 @@ export function registerPlanRoutes(
     if (!normalized.ok) {
       return reply.code(400).send({ error: "INVALID_INPUT", message: normalized.message });
     }
-    const res = await db.query<PlanRow>(
-      `INSERT INTO plans (user_id, kind, title, description, priority, status, all_day, start_at, end_at, due_at, tags, note_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-       RETURNING *`,
+
+    const linkedItemId = parsed.data.itemId ?? parsed.data.noteId ?? null;
+    let itemRow: ItemRow;
+
+    if (linkedItemId) {
+      const itemRes = await db.query<ItemRow>(
+        `SELECT id, title, body, created_at, updated_at FROM items WHERE id = $1 AND user_id = $2`,
+        [linkedItemId, request.authUser!.id]
+      );
+      if (!itemRes.rows[0]) {
+        return reply.code(404).send({ error: "NOT_FOUND" });
+      }
+      itemRow = itemRes.rows[0];
+    } else {
+      const itemRes = await db.query<ItemRow>(
+        `INSERT INTO items (user_id, title, body)
+         VALUES ($1, $2, $3)
+         RETURNING id, title, body, created_at, updated_at`,
+        [
+          request.authUser!.id,
+          parsed.data.title.trim(),
+          parsed.data.description?.trim() ?? "",
+        ]
+      );
+      itemRow = itemRes.rows[0];
+    }
+
+    const res = await db.query<PlanMetaRow>(
+      `INSERT INTO plans (user_id, item_id, kind, priority, status, all_day, start_at, end_at, due_at, tags)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING id, item_id, kind, priority, status, all_day, start_at, end_at, due_at, tags, created_at, updated_at`,
       [
         request.authUser!.id,
+        itemRow.id,
         parsed.data.kind,
-        parsed.data.title.trim(),
-        parsed.data.description?.trim() ? parsed.data.description.trim() : null,
         parsed.data.priority,
         parsed.data.status,
         parsed.data.allDay,
@@ -260,10 +303,17 @@ export function registerPlanRoutes(
         normalized.endAt,
         normalized.dueAt,
         parsed.data.tags,
-        parsed.data.noteId ?? null,
       ]
     );
-    return reply.code(201).send({ plan: mapPlan(res.rows[0]) });
+    const planRow = res.rows[0];
+    return reply.code(201).send({
+      plan: mapPlan({
+        ...planRow,
+        title: itemRow.title,
+        body: itemRow.body,
+        updated_at: itemRow.updated_at,
+      }),
+    });
   });
 
   app.patch("/api/plans/:id", { preHandler: requireAuth }, async (request, reply) => {
@@ -276,7 +326,10 @@ export function registerPlanRoutes(
       return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
     }
     const existingRes = await db.query<PlanRow>(
-      `SELECT * FROM plans WHERE id = $1 AND user_id = $2`,
+      `SELECT p.id, p.item_id, p.kind, p.priority, p.status, p.all_day, p.start_at, p.end_at, p.due_at, p.tags, p.created_at, i.title, i.body, i.updated_at
+       FROM plans p
+       JOIN items i ON i.id = p.item_id
+       WHERE p.id = $1 AND p.user_id = $2`,
       [paramsParsed.data.id, request.authUser!.id]
     );
     const current = existingRes.rows[0];
@@ -302,33 +355,47 @@ export function registerPlanRoutes(
       return reply.code(400).send({ error: "INVALID_INPUT", message: normalized.message });
     }
 
-    const nextTitle = parsed.data.title !== undefined ? parsed.data.title.trim() : current.title;
-    const nextDescription =
-      parsed.data.description !== undefined
-        ? parsed.data.description?.trim()
-          ? parsed.data.description.trim()
-          : null
-        : current.description;
+    let title = current.title;
+    let body = current.body;
+    let updatedAt = current.updated_at;
 
-    const res = await db.query<PlanRow>(
+    if (parsed.data.title !== undefined || parsed.data.description !== undefined) {
+      const nextTitle = parsed.data.title !== undefined ? parsed.data.title.trim() : current.title;
+      const nextBody =
+        parsed.data.description !== undefined
+          ? parsed.data.description?.trim() ?? ""
+          : current.body;
+      const itemRes = await db.query<ItemRow>(
+        `UPDATE items SET
+           title = $1,
+           body = $2,
+           updated_at = now()
+         WHERE id = $3 AND user_id = $4
+         RETURNING id, title, body, created_at, updated_at`,
+        [nextTitle, nextBody, current.item_id, request.authUser!.id]
+      );
+      if (itemRes.rows[0]) {
+        title = itemRes.rows[0].title;
+        body = itemRes.rows[0].body;
+        updatedAt = itemRes.rows[0].updated_at;
+      }
+    }
+
+    const res = await db.query<PlanMetaRow>(
       `UPDATE plans SET
          kind = $1,
-         title = $2,
-         description = $3,
-         priority = $4,
-         status = $5,
-         all_day = $6,
-         start_at = $7,
-         end_at = $8,
-         due_at = $9,
-         tags = $10,
+         priority = $2,
+         status = $3,
+         all_day = $4,
+         start_at = $5,
+         end_at = $6,
+         due_at = $7,
+         tags = $8,
          updated_at = now()
-       WHERE id = $11 AND user_id = $12
-       RETURNING *`,
+       WHERE id = $9 AND user_id = $10
+       RETURNING id, item_id, kind, priority, status, all_day, start_at, end_at, due_at, tags, created_at, updated_at`,
       [
         nextKind,
-        nextTitle,
-        nextDescription,
         parsed.data.priority ?? current.priority,
         parsed.data.status ?? current.status,
         parsed.data.allDay ?? current.all_day,
@@ -340,7 +407,14 @@ export function registerPlanRoutes(
         request.authUser!.id,
       ]
     );
-    return { plan: mapPlan(res.rows[0]) };
+    return {
+      plan: mapPlan({
+        ...res.rows[0],
+        title,
+        body,
+        updated_at: updatedAt,
+      }),
+    };
   });
 
   app.delete("/api/plans/:id", { preHandler: requireAuth }, async (request, reply) => {
@@ -348,13 +422,20 @@ export function registerPlanRoutes(
     if (!paramsParsed.success) {
       return reply.code(400).send({ error: "INVALID_ID" });
     }
-    const res = await db.query<{ id: string }>(
-      `DELETE FROM plans WHERE id = $1 AND user_id = $2 RETURNING id`,
+    const res = await db.query<{ item_id: string }>(
+      `DELETE FROM plans WHERE id = $1 AND user_id = $2 RETURNING item_id`,
       [paramsParsed.data.id, request.authUser!.id]
     );
     if (!res.rowCount) {
       return reply.code(404).send({ error: "NOT_FOUND" });
     }
+    await db.query(
+      `DELETE FROM items
+       WHERE id = $1
+         AND NOT EXISTS (SELECT 1 FROM notes WHERE item_id = $1)
+         AND NOT EXISTS (SELECT 1 FROM plans WHERE item_id = $1)`,
+      [res.rows[0].item_id]
+    );
     return reply.code(204).send();
   });
 }

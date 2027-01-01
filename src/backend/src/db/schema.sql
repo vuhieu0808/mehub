@@ -24,11 +24,19 @@ CREATE TABLE IF NOT EXISTS files (
 );
 CREATE INDEX IF NOT EXISTS idx_files_user_id ON files(user_id);
 
-CREATE TABLE IF NOT EXISTS notes (
+CREATE TABLE IF NOT EXISTS items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
-  content TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_items_user_id ON items(user_id);
+
+CREATE TABLE IF NOT EXISTS notes (
+  item_id UUID PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   tags TEXT[] NOT NULL DEFAULT '{}',
   is_pinned BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -50,10 +58,9 @@ CREATE INDEX IF NOT EXISTS idx_links_user_id ON links(user_id);
 
 CREATE TABLE IF NOT EXISTS plans (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK (kind IN ('task', 'event')),
-  title TEXT NOT NULL,
-  description TEXT,
   priority SMALLINT NOT NULL DEFAULT 3 CHECK (priority BETWEEN 1 AND 4),
   status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'done')),
   all_day BOOLEAN NOT NULL DEFAULT false,
@@ -67,11 +74,9 @@ CREATE TABLE IF NOT EXISTS plans (
   CHECK (kind <> 'event' OR start_at IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_plans_user_id ON plans(user_id);
+CREATE INDEX IF NOT EXISTS idx_plans_item_id ON plans(user_id, item_id);
 CREATE INDEX IF NOT EXISTS idx_plans_user_start ON plans(user_id, start_at);
 CREATE INDEX IF NOT EXISTS idx_plans_user_due ON plans(user_id, due_at);
-
-ALTER TABLE plans ADD COLUMN IF NOT EXISTS note_id UUID REFERENCES notes(id) ON DELETE SET NULL;
-CREATE INDEX IF NOT EXISTS idx_plans_note_id ON plans(user_id, note_id) WHERE note_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS plan_groups (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

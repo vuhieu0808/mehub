@@ -20,25 +20,44 @@ const listNotesQuerySchema = z.object({
   tag: z.string().optional(),
 });
 
-interface NoteRow {
+interface ItemRow {
   id: string;
   title: string;
-  content: string;
+  body: string;
+  created_at: string | Date;
+  updated_at: string | Date;
+}
+
+interface NoteMetaRow {
+  item_id: string;
   tags: string[] | null;
   is_pinned: boolean;
-  created_at: string;
-  updated_at: string;
+}
+
+interface NoteRow {
+  item_id: string;
+  title: string;
+  body: string;
+  tags: string[] | null;
+  is_pinned: boolean;
+  created_at: string | Date;
+  updated_at: string | Date;
+}
+
+function toIso(value: string | Date): string {
+  return value instanceof Date ? value.toISOString() : value;
 }
 
 function mapNote(row: NoteRow) {
   return {
-    id: row.id,
+    id: row.item_id,
+    itemId: row.item_id,
     title: row.title,
-    content: row.content,
+    content: row.body,
     tags: row.tags ?? [],
     isPinned: row.is_pinned,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
   };
 }
 
@@ -54,19 +73,23 @@ export function registerNoteRoutes(
     }
     const query = queryParsed.data;
     const params: unknown[] = [request.authUser!.id];
-    const conditions = ["user_id = $1"];
+    const conditions = ["n.user_id = $1"];
 
     if (query.q?.trim()) {
       params.push(`%${query.q.trim()}%`);
-      conditions.push(`(title ILIKE $${params.length} OR content ILIKE $${params.length})`);
+      conditions.push(`(i.title ILIKE $${params.length} OR i.body ILIKE $${params.length})`);
     }
     if (query.tag?.trim()) {
       params.push(query.tag.trim());
-      conditions.push(`$${params.length} = ANY(tags)`);
+      conditions.push(`$${params.length} = ANY(n.tags)`);
     }
 
     const res = await db.query<NoteRow>(
-      `SELECT * FROM notes WHERE ${conditions.join(" AND ")} ORDER BY is_pinned DESC, updated_at DESC`,
+      `SELECT n.item_id, n.tags, n.is_pinned, i.title, i.body, i.created_at, i.updated_at
+       FROM notes n
+       JOIN items i ON i.id = n.item_id
+       WHERE ${conditions.join(" AND ")}
+       ORDER BY n.is_pinned DESC, i.updated_at DESC`,
       params
     );
     return { notes: res.rows.map(mapNote) };
@@ -77,19 +100,31 @@ export function registerNoteRoutes(
     if (!parsed.success) {
       return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
     }
-    const res = await db.query<NoteRow>(
-      `INSERT INTO notes (user_id, title, content, tags, is_pinned)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING *`,
-      [
-        request.authUser!.id,
-        parsed.data.title.trim(),
-        parsed.data.content,
-        parsed.data.tags,
-        parsed.data.isPinned,
-      ]
+    const itemRes = await db.query<ItemRow>(
+      `INSERT INTO items (user_id, title, body)
+       VALUES ($1, $2, $3)
+       RETURNING id, title, body, created_at, updated_at`,
+      [request.authUser!.id, parsed.data.title.trim(), parsed.data.content]
     );
-    return reply.code(201).send({ note: mapNote(res.rows[0]) });
+    const item = itemRes.rows[0];
+    const noteRes = await db.query<NoteMetaRow>(
+      `INSERT INTO notes (item_id, user_id, tags, is_pinned)
+       VALUES ($1, $2, $3, $4)
+       RETURNING item_id, tags, is_pinned`,
+      [item.id, request.authUser!.id, parsed.data.tags, parsed.data.isPinned]
+    );
+    const note = noteRes.rows[0];
+    return reply.code(201).send({
+      note: mapNote({
+        item_id: note.item_id,
+        title: item.title,
+        body: item.body,
+        tags: note.tags,
+        is_pinned: note.is_pinned,
+        created_at: item.created_at,
+        updated_at: item.updated_at,
+      }),
+    });
   });
 
   app.patch("/api/notes/:id", { preHandler: requireAuth }, async (request, reply) => {
@@ -102,26 +137,70 @@ export function registerNoteRoutes(
     if (!parsed.success) {
       return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
     }
-    const res = await db.query<NoteRow>(
+    const existingRes = await db.query<NoteRow>(
+      `SELECT n.item_id, n.tags, n.is_pinned, i.title, i.body, i.created_at, i.updated_at
+       FROM notes n
+       JOIN items i ON i.id = n.item_id
+       WHERE n.item_id = $1 AND n.user_id = $2`,
+      [id, request.authUser!.id]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) return reply.code(404).send({ error: "NOT_FOUND" });
+
+    let title = existing.title;
+    let body = existing.body;
+    let createdAt = existing.created_at;
+    let updatedAt = existing.updated_at;
+
+    if (parsed.data.title !== undefined || parsed.data.content !== undefined) {
+      const itemRes = await db.query<ItemRow>(
+        `UPDATE items SET
+           title = COALESCE($1, title),
+           body = COALESCE($2, body),
+           updated_at = now()
+         WHERE id = $3 AND user_id = $4
+         RETURNING id, title, body, created_at, updated_at`,
+        [
+          parsed.data.title?.trim() ?? null,
+          parsed.data.content ?? null,
+          id,
+          request.authUser!.id,
+        ]
+      );
+      if (itemRes.rows[0]) {
+        title = itemRes.rows[0].title;
+        body = itemRes.rows[0].body;
+        createdAt = itemRes.rows[0].created_at;
+        updatedAt = itemRes.rows[0].updated_at;
+      }
+    }
+
+    const noteRes = await db.query<NoteMetaRow>(
       `UPDATE notes SET
-         title = COALESCE($1, title),
-         content = COALESCE($2, content),
-         tags = COALESCE($3, tags),
-         is_pinned = COALESCE($4, is_pinned),
+         tags = COALESCE($1, tags),
+         is_pinned = COALESCE($2, is_pinned),
          updated_at = now()
-       WHERE id = $5 AND user_id = $6
-       RETURNING *`,
+       WHERE item_id = $3 AND user_id = $4
+       RETURNING item_id, tags, is_pinned`,
       [
-        parsed.data.title?.trim() ?? null,
-        parsed.data.content ?? null,
         parsed.data.tags ?? null,
         parsed.data.isPinned ?? null,
         id,
         request.authUser!.id,
       ]
     );
-    if (!res.rows[0]) return reply.code(404).send({ error: "NOT_FOUND" });
-    return { note: mapNote(res.rows[0]) };
+    const note = noteRes.rows[0];
+    return {
+      note: mapNote({
+        item_id: note.item_id,
+        title,
+        body,
+        tags: note.tags,
+        is_pinned: note.is_pinned,
+        created_at: createdAt,
+        updated_at: updatedAt,
+      }),
+    };
   });
 
   app.delete("/api/notes/:id", { preHandler: requireAuth }, async (request, reply) => {
@@ -130,11 +209,15 @@ export function registerNoteRoutes(
       return reply.code(400).send({ error: "INVALID_ID" });
     }
     const { id } = paramsParsed.data;
-    const res = await db.query<{ id: string }>(
-      `DELETE FROM notes WHERE id = $1 AND user_id = $2 RETURNING id`,
+    const res = await db.query<{ item_id: string }>(
+      `DELETE FROM notes WHERE item_id = $1 AND user_id = $2 RETURNING item_id`,
       [id, request.authUser!.id]
     );
     if (!res.rowCount) return reply.code(404).send({ error: "NOT_FOUND" });
+    await db.query(
+      `DELETE FROM items WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM plans WHERE item_id = $1)`,
+      [res.rows[0].item_id]
+    );
     return reply.code(204).send();
   });
 }
