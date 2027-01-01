@@ -580,7 +580,7 @@ export function PlansView() {
                       type="button"
                       onClick={() => setPickerYear((y) => y - 1)}
                       aria-label="Năm trước"
-                      className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition hover:bg-white/65"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition-all duration-150 hover:scale-110 hover:bg-slate-900/10 hover:text-slate-950"
                     >
                       <ChevronLeft className="h-4 w-4" />
                     </button>
@@ -589,7 +589,7 @@ export function PlansView() {
                       type="button"
                       onClick={() => setPickerYear((y) => y + 1)}
                       aria-label="Năm sau"
-                      className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition hover:bg-white/65"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition-all duration-150 hover:scale-110 hover:bg-slate-900/10 hover:text-slate-950"
                     >
                       <ChevronRight className="h-4 w-4" />
                     </button>
@@ -609,10 +609,10 @@ export function PlansView() {
                             );
                             setMonthPickerOpen(false);
                           }}
-                          className={`rounded-xl py-2 text-xs font-semibold transition ${
+                          className={`rounded-xl py-2 text-xs font-semibold transition-all duration-150 ${
                             active
                               ? "bg-slate-900 text-white shadow-sm"
-                              : "text-slate-800 hover:bg-white/70"
+                              : "text-slate-800 hover:bg-slate-900/10 hover:text-slate-950"
                           }`}
                         >
                           Tháng {m + 1}
