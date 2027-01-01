@@ -28,6 +28,7 @@ Khi cần tra cứu kiến trúc, tech stack, quy ước hoặc hướng dẫn k
 - [`docs/architecture/tech-stack.md`](docs/architecture/tech-stack.md) — Tech stack đề xuất, lý do lựa chọn, kiến trúc tổng thể và lưu ý vận hành.
 - [`docs/architecture/system-architecture.md`](docs/architecture/system-architecture.md) — Kiến trúc hoạt động chi tiết.
 - [`docs/deployment/README.md`](docs/deployment/README.md) — Hướng dẫn triển khai `$0`, Docker local và GitHub Actions.
+- [`docs/ui/design-guide.md`](docs/ui/design-guide.md) — Quy chuẩn màu sắc, lớp kính mờ (`glass-*`), animation và cách chọn hiệu ứng `hover:`.
 
 ## Quy tắc cho Agent
 

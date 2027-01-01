@@ -8,6 +8,7 @@ Thư mục này chứa toàn bộ tài liệu kỹ thuật, kiến trúc và hư
 | :--- | :--- |
 | [`architecture/`](architecture/README.md) | Kiến trúc tổng thể, tech stack và các lưu ý vận hành. |
 | [`deployment/`](deployment/README.md) | Hướng dẫn triển khai $0 (Google Drive OAuth, DB, Render, Vercel, Capacitor, Tauri). |
+| [`ui/`](ui/README.md) | Quy chuẩn màu sắc, lớp kính mờ (`glass-*`), animation và hiệu ứng `hover:`. |
 | [`superpowers/`](superpowers/README.md) | Tài liệu thiết kế (specs) và kế hoạch triển khai. |
 
 ## Quy ước thêm tài liệu mới
