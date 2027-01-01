@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ExternalLink,
   Link2,
@@ -12,26 +12,7 @@ import {
 } from "lucide-react";
 import { ApiError, apiFetch } from "../../lib/api";
 import type { LinkItem } from "../../lib/types";
-
-function parseTags(input: string): string[] {
-  const seen = new Set<string>();
-  for (const part of input.split(",")) {
-    const tag = part.trim();
-    if (tag && !seen.has(tag)) {
-      seen.add(tag);
-    }
-  }
-  return Array.from(seen);
-}
-
-function isValidHttpUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
+import { isValidHttpUrl, LinkModal, type LinkFormPayload } from "./LinkModal";
 
 function formatDate(iso: string): string {
   const date = new Date(iso);
@@ -67,11 +48,7 @@ export function LinksView() {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
 
   const [isFormOpen, setIsFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [url, setUrl] = useState("");
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [tagsInput, setTagsInput] = useState("");
+  const [editingLink, setEditingLink] = useState<LinkItem | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -135,21 +112,13 @@ export function LinksView() {
   }, [links, selectedTag]);
 
   function openCreateForm() {
-    setEditingId(null);
-    setUrl("");
-    setTitle("");
-    setDescription("");
-    setTagsInput("");
+    setEditingLink(null);
     setFormError(null);
     setIsFormOpen(true);
   }
 
   function openEditForm(link: LinkItem) {
-    setEditingId(link.id);
-    setUrl(link.url);
-    setTitle(link.title);
-    setDescription(link.description ?? "");
-    setTagsInput(link.tags.join(", "));
+    setEditingLink(link);
     setFormError(null);
     setIsFormOpen(true);
   }
@@ -157,80 +126,44 @@ export function LinksView() {
   function closeForm() {
     if (saving) return;
     setIsFormOpen(false);
-    setEditingId(null);
+    setEditingLink(null);
     setFormError(null);
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmedUrl = url.trim();
-    const trimmedTitle = title.trim();
-    const trimmedDescription = description.trim();
-
-    if (!trimmedUrl || !isValidHttpUrl(trimmedUrl)) {
-      setFormError("Vui lòng nhập URL hợp lệ bắt đầu bằng http:// hoặc https://.");
-      return;
-    }
-    if (!trimmedTitle) {
-      setFormError("Vui lòng nhập tiêu đề liên kết.");
-      return;
-    }
-    if (trimmedTitle.length > 200) {
-      setFormError("Tiêu đề tối đa 200 ký tự.");
-      return;
-    }
-    if (trimmedDescription.length > 1000) {
-      setFormError("Mô tả tối đa 1000 ký tự.");
-      return;
-    }
-
-    const tags = parseTags(tagsInput);
-    if (tags.length > 20) {
-      setFormError("Tối đa 20 thẻ cho mỗi liên kết.");
-      return;
-    }
-    if (tags.some((tag) => tag.length > 40)) {
-      setFormError("Mỗi thẻ tối đa 40 ký tự.");
-      return;
-    }
-
+  async function handleSaveLink(payload: LinkFormPayload) {
     setSaving(true);
     setFormError(null);
     setActionError(null);
 
     try {
-      if (editingId) {
-        const data = await apiFetch<{ link: LinkItem }>(`/api/links/${editingId}`, {
+      if (editingLink) {
+        const data = await apiFetch<{ link: LinkItem }>(`/api/links/${editingLink.id}`, {
           method: "PATCH",
           body: JSON.stringify({
-            url: trimmedUrl,
-            title: trimmedTitle,
-            description: trimmedDescription,
-            tags,
+            url: payload.url,
+            title: payload.title,
+            description: payload.description,
+            tags: payload.tags,
           }),
         });
         setLinks((prev) =>
-          prev.map((item) => (item.id === editingId ? data.link : item))
+          prev.map((item) => (item.id === editingLink.id ? data.link : item))
         );
       } else {
         const data = await apiFetch<{ link: LinkItem }>("/api/links", {
           method: "POST",
           body: JSON.stringify({
-            url: trimmedUrl,
-            title: trimmedTitle,
-            description: trimmedDescription || null,
-            tags,
+            url: payload.url,
+            title: payload.title,
+            description: payload.description || null,
+            tags: payload.tags,
           }),
         });
         setLinks((prev) => [data.link, ...prev]);
       }
 
       setIsFormOpen(false);
-      setEditingId(null);
-      setUrl("");
-      setTitle("");
-      setDescription("");
-      setTagsInput("");
+      setEditingLink(null);
     } catch (err) {
       setFormError(mapLinkError(err, "Không thể lưu liên kết. Vui lòng thử lại."));
     } finally {
@@ -245,9 +178,9 @@ export function LinksView() {
       await apiFetch<void>(`/api/links/${linkId}`, { method: "DELETE" });
       setLinks((prev) => prev.filter((item) => item.id !== linkId));
       setConfirmDeleteId(null);
-      if (editingId === linkId) {
+      if (editingLink?.id === linkId) {
         setIsFormOpen(false);
-        setEditingId(null);
+        setEditingLink(null);
       }
     } catch (err) {
       setActionError(mapLinkError(err, "Không thể xóa liên kết."));
@@ -339,135 +272,6 @@ export function LinksView() {
             );
           })}
         </div>
-      )}
-
-      {/* Inline Create / Edit form */}
-      {isFormOpen && (
-        <form
-          onSubmit={handleSubmit}
-          className="glass-surface space-y-4 rounded-[28px] p-5 sm:p-6"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-slate-900">
-              {editingId ? "Chỉnh sửa liên kết" : "Lưu liên kết mới"}
-            </h2>
-            <button
-              type="button"
-              onClick={closeForm}
-              disabled={saving}
-              aria-label="Đóng biểu mẫu"
-              className="rounded-full p-1.5 text-slate-500 hover:bg-white/70 hover:text-slate-700 disabled:opacity-50"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="link-url"
-                className="mb-1.5 block text-sm font-medium text-slate-700"
-              >
-                Địa chỉ URL
-              </label>
-              <input
-                id="link-url"
-                type="url"
-                required
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://example.com/tai-lieu"
-                disabled={saving}
-                className="glass-control w-full rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="link-title"
-                className="mb-1.5 block text-sm font-medium text-slate-700"
-              >
-                Tiêu đề
-              </label>
-              <input
-                id="link-title"
-                type="text"
-                required
-                maxLength={200}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Tài liệu tham khảo"
-                disabled={saving}
-                className="glass-control w-full rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor="link-description"
-              className="mb-1.5 block text-sm font-medium text-slate-700"
-            >
-              Mô tả (tùy chọn)
-            </label>
-            <textarea
-              id="link-description"
-              rows={2}
-              maxLength={1000}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Ghi chú ngắn gọn về đường dẫn này…"
-              disabled={saving}
-              className="glass-control w-full rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="link-tags"
-              className="mb-1.5 block text-sm font-medium text-slate-700"
-            >
-              Thẻ (phân cách bằng dấu phẩy)
-            </label>
-            <input
-              id="link-tags"
-              type="text"
-              value={tagsInput}
-              onChange={(e) => setTagsInput(e.target.value)}
-              placeholder="tài liệu, công cụ, đọc sau"
-              disabled={saving}
-              className="glass-control w-full rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
-            />
-          </div>
-
-          {formError && (
-            <div
-              role="alert"
-              className="rounded-2xl border border-rose-200/80 bg-rose-50/85 px-4 py-2.5 text-sm text-rose-700 backdrop-blur-sm"
-            >
-              {formError}
-            </div>
-          )}
-
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={closeForm}
-              disabled={saving}
-              className="glass-control rounded-full px-4.5 py-2 text-sm font-medium text-slate-700 disabled:opacity-50"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="glass-btn-primary inline-flex items-center gap-2 rounded-full px-4.5 py-2 text-sm font-semibold disabled:opacity-60"
-            >
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>{editingId ? "Cập nhật" : "Lưu liên kết"}</span>
-            </button>
-          </div>
-        </form>
       )}
 
       {actionError && (
@@ -674,6 +478,15 @@ export function LinksView() {
           })}
         </div>
       )}
+
+      <LinkModal
+        open={isFormOpen}
+        initialLink={editingLink}
+        saving={saving}
+        error={formError}
+        onClose={closeForm}
+        onSave={handleSaveLink}
+      />
     </div>
   );
 }

@@ -109,7 +109,26 @@ Tất cả animation đều tôn trọng `@media (prefers-reduced-motion: reduce
 
 ---
 
-## 6. Ghi chú rà soát hiện tại (các chỗ chưa đồng nhất nếu muốn chỉnh sau)
+## 6. Quy chuẩn Popup / Modal biểu mẫu (`PlanModal`, `NoteModal`, `LinkModal`)
+
+Mọi form tạo mới hoặc chỉnh sửa chính (kế hoạch, ghi chú, liên kết…) đều dùng **popup modal** thống nhất thay vì đặt form inline trong trang:
+
+- **Portal & Animation:** Render qua `createPortal(..., document.body)` kết hợp `useAnimatedPresence(open, 180)`.
+  - Backdrop: `fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[2px]` + `animate-fade-in` / `animate-fade-out`.
+  - Khung hộp thoại: `glass-popover w-full max-w-[540px] space-y-5 rounded-[28px] p-6` + `animate-rise-in` / `animate-drop-out`.
+- **Accessibility & Validation bằng CSS của app:**
+  - Gắn `role="dialog"`, `aria-modal="true"`, `aria-label` rõ ràng lên `<form>`/`<div>`.
+  - Gắn `noValidate` lên `<form>` (không dùng `required` mặc định gây tooltip trình duyệt); kiểm tra bằng TypeScript và hiển thị lỗi qua banner `role="alert"` với style `rounded-2xl border border-rose-500/25 bg-rose-500/12 px-3.5 py-2 text-xs font-medium text-rose-700`.
+- **Header chỉnh tiêu đề trực tiếp:** Đặt ô `<input>` tiêu đề lớn ngay trên header (`min-w-0 flex-1 bg-transparent text-2xl font-bold tracking-tight text-slate-900 placeholder:text-slate-400 outline-none`, `autoFocus`) ngang hàng với nút đóng `X` (`h-8 w-8 rounded-full`). Không tách thành heading tĩnh + input đóng hộp bên dưới.
+- **Nhãn trường & Input:**
+  - Label: `mb-1.5 block text-[11px] font-semibold tracking-wider text-slate-500 uppercase`.
+  - Input / Textarea: dùng `.glass-control rounded-2xl`.
+- **Đóng modal:** Hỗ trợ cả nút `X`, nút `Hủy`, phím `Escape`, và click ra ngoài backdrop (khóa toàn bộ thao tác đóng khi đang lưu `saving`).
+- **Footer:** Nút phụ `Hủy` (`glass-control rounded-full`) và CTA chính `Lưu <đối tượng>` / `Lưu thay đổi` (`glass-btn-primary rounded-full`).
+
+---
+
+## 7. Ghi chú rà soát hiện tại (các chỗ chưa đồng nhất nếu muốn chỉnh sau)
 
 - `FilesView.tsx`, `LinksView.tsx`, `NotesView.tsx`: các card `.glass-surface` đang dùng `hover:bg-white/80` đơn giản — khi rảnh có thể nâng lên cùng mẫu card hover rõ ràng như `PlanCard.tsx`.
 - `PlansSidebar.tsx`: các item trong menu chuột phải/arrow vẫn đang dùng `hover:bg-white/70` và `hover:bg-rose-500/12` — có thể đổi sang `hover:translate-x-0.5 hover:bg-slate-900/8` và `hover:bg-rose-500/15` để khớp hoàn toàn với `PlanCard.tsx`.

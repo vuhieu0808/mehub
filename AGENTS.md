@@ -36,3 +36,4 @@ Khi cần tra cứu kiến trúc, tech stack, quy ước hoặc hướng dẫn k
 2. **Giữ Rust ở mức tối thiểu:** Với Tauri, ưu tiên viết logic và giao diện bằng TypeScript ở tầng frontend (`src/frontend/`); chỉ cấu hình `tauri.conf.json` trừ khi thật sự cần tích hợp hệ thống.
 3. **Bám sát 1 codebase:** Mọi màn hình, state, form và gọi API đặt chung trong `src/frontend/src/` để dùng lại trên cả Web, Mobile và Desktop; tránh phụ thuộc API chỉ có trên trình duyệt web.
 4. **Cập nhật tài liệu:** Mỗi khi thêm thư mục mới trong `docs/`, luôn tạo kèm file `README.md` hướng dẫn ngắn gọn trong thư mục đó và cập nhật lại `docs/README.md`.
+5. **Luôn commit và rebuild container:** Sau mỗi thay đổi code, luôn commit thay đổi lên branch hiện tại và rebuild/khởi động lại container liên quan (ví dụ `cd src && docker compose up -d --build frontend` hoặc `backend`). Với thay đổi chỉ gồm tài liệu `.md`, chỉ cần commit (không cần rebuild container).
