@@ -29,7 +29,7 @@ Luôn import `PRIORITY_META` thay vì hardcode màu:
 
 | Mức | Mã | Nhãn | Viền trái | Chip / Badge |
 | :--- | :--- | :--- | :--- | :--- |
-| `1` | `P1` | Khẩn cấp | `border-l-rose-500` | `bg-rose-500/15 text-rose-800 border-rose-500/20` |
+| `1` | `P1` | Khẩn cấp | `border-l-violet-500` | `bg-violet-500/15 text-violet-700 border-violet-500/25` *(tách khỏi màu đỏ `rose` dành riêng cho **Quá hạn**)* |
 | `2` | `P2` | Cao | `border-l-amber-500` | `bg-amber-500/15 text-amber-900 border-amber-500/20` |
 | `3` | `P3` | Trung bình | `border-l-sky-500` | `bg-sky-500/15 text-sky-900 border-sky-500/20` |
 | `4` | `P4` | Thấp | `border-l-slate-400` | `bg-slate-500/12 text-slate-800 border-slate-400/20` |
