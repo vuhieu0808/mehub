@@ -9,6 +9,19 @@ import {
 } from "./NoteGroupColorPopover";
 import { formatNoteDate, getNoteGroupKey, UNGROUPED_KEY } from "./noteUtils";
 
+interface ColDragState {
+  groupId: string;
+  pointerId: number;
+  offsetX: number;
+  offsetY: number;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  originIndex: number;
+  targetIndex: number;
+}
+
 interface NotesBoardViewProps {
   groups: NoteGroup[];
   notes: NoteItem[];
@@ -57,8 +70,8 @@ export function NotesBoardView({
   const [colorPopover, setColorPopover] = useState<NoteColorPopoverState | null>(null);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editingGroupName, setEditingGroupName] = useState("");
-  const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
-  const [dragOverGroupId, setDragOverGroupId] = useState<string | null>(null);
+  const [colDrag, setColDrag] = useState<ColDragState | null>(null);
+  const colRefs = useRef<Record<string, HTMLElement | null>>({});
   const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null);
   const [dragOverNoteColKey, setDragOverNoteColKey] = useState<string | null>(null);
 
@@ -147,6 +160,82 @@ export function NotesBoardView({
     setMoveOpen((prev) => !prev);
   }
 
+  useEffect(() => {
+    if (!colDrag) return;
+    const activeDrag = colDrag;
+
+    function handlePointerMove(e: PointerEvent) {
+      if (e.pointerId !== activeDrag.pointerId) return;
+      const ordered = groups.filter((g) => g.id !== activeDrag.groupId);
+      let nextTarget = ordered.length;
+      for (let i = 0; i < ordered.length; i++) {
+        const el = colRefs.current[ordered[i].id];
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (e.clientX < r.left + r.width / 2) {
+          nextTarget = i;
+          break;
+        }
+      }
+      setColDrag((prev) =>
+        prev
+          ? {
+              ...prev,
+              x: e.clientX - prev.offsetX,
+              y: e.clientY - prev.offsetY,
+              targetIndex: nextTarget,
+            }
+          : null
+      );
+    }
+
+    function handlePointerUp(e: PointerEvent) {
+      if (e.pointerId !== activeDrag.pointerId) return;
+      setColDrag((current) => {
+        if (current && current.targetIndex !== current.originIndex) {
+          onReorderGroups(current.groupId, current.targetIndex);
+        }
+        return null;
+      });
+    }
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+    };
+  }, [colDrag?.pointerId, colDrag?.groupId, groups, onReorderGroups]);
+
+  function startColDrag(
+    e: React.PointerEvent<HTMLSpanElement>,
+    groupId: string,
+    originIndex: number
+  ) {
+    if (e.button !== 0 || editingGroupId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const section = colRefs.current[groupId];
+    if (!section) return;
+    const rect = section.getBoundingClientRect();
+    setColorPopover(null);
+    setDraggingNoteId(null);
+    setColDrag({
+      groupId,
+      pointerId: e.pointerId,
+      offsetX: e.clientX - rect.left,
+      offsetY: e.clientY - rect.top,
+      width: rect.width,
+      height: rect.height,
+      x: rect.left,
+      y: rect.top,
+      originIndex,
+      targetIndex: originIndex,
+    });
+  }
+
   function openColorPicker(e: React.MouseEvent<HTMLButtonElement>, groupId: string) {
     e.stopPropagation();
     const rect = e.currentTarget.getBoundingClientRect();
@@ -173,58 +262,54 @@ export function NotesBoardView({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div className="plans-scroll flex min-h-0 flex-1 items-stretch gap-3.5 overflow-x-auto overflow-y-hidden pt-1 pb-2 pr-1">
-        {columns.map((col, idx) => {
-          const isEditing = col.group ? editingGroupId === col.group.id : false;
-          const isDropColTarget = col.group ? dragOverGroupId === col.group.id && draggingGroupId !== col.group.id : false;
-          const isDropNoteTarget = Boolean(draggingNoteId) && dragOverNoteColKey === col.key;
-          const colGroupName = col.group ? col.group.name : null;
-          return (
+        {(() => {
+          const groupColumns = columns.filter((c) => c.group !== null);
+          const ungroupedColumn = columns.find((c) => c.group === null) ?? null;
+          const others = colDrag
+            ? groupColumns.filter((c) => c.group!.id !== colDrag.groupId)
+            : groupColumns;
+
+          const renderColumn = (col: (typeof columns)[number]) => {
+            const isEditing = col.group ? editingGroupId === col.group.id : false;
+            const isDropNoteTarget = Boolean(draggingNoteId) && dragOverNoteColKey === col.key;
+            const colGroupName = col.group ? col.group.name : null;
+            const originalIdx = col.group
+              ? groups.findIndex((g) => g.id === col.group!.id)
+              : -1;
+
+            return (
           <section
             key={col.key}
+            ref={(el) => {
+              if (col.group) colRefs.current[col.group.id] = el;
+            }}
             onDragOver={(e) => {
-              if (draggingNoteId) {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                if (dragOverNoteColKey !== col.key) setDragOverNoteColKey(col.key);
-                return;
-              }
-              if (col.group && draggingGroupId) {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                if (dragOverGroupId !== col.group.id) setDragOverGroupId(col.group.id);
-              }
+              if (!draggingNoteId) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              if (dragOverNoteColKey !== col.key) setDragOverNoteColKey(col.key);
             }}
             onDragLeave={(e) => {
               if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
               if (draggingNoteId && dragOverNoteColKey === col.key) setDragOverNoteColKey(null);
-              if (col.group && dragOverGroupId === col.group.id) setDragOverGroupId(null);
             }}
             onDrop={(e) => {
+              if (!draggingNoteId) return;
               e.preventDefault();
-              if (draggingNoteId) {
-                const draggedNote = notes.find((n) => n.id === draggingNoteId);
-                if (draggedNote) {
-                  const currentKey = getNoteGroupKey(draggedNote, groups);
-                  const targetKey = col.group ? col.group.name : UNGROUPED_KEY;
-                  if (currentKey !== targetKey) {
-                    onMoveNoteToGroup(draggedNote, colGroupName);
-                  }
+              const draggedNote = notes.find((n) => n.id === draggingNoteId);
+              if (draggedNote) {
+                const currentKey = getNoteGroupKey(draggedNote, groups);
+                const targetKey = col.group ? col.group.name : UNGROUPED_KEY;
+                if (currentKey !== targetKey) {
+                  onMoveNoteToGroup(draggedNote, colGroupName);
                 }
-                setDraggingNoteId(null);
-                setDragOverNoteColKey(null);
-                return;
               }
-              if (col.group && draggingGroupId && draggingGroupId !== col.group.id) {
-                onReorderGroups(draggingGroupId, idx);
-              }
-              setDraggingGroupId(null);
-              setDragOverGroupId(null);
+              setDraggingNoteId(null);
+              setDragOverNoteColKey(null);
             }}
             className={`group/col flex h-full min-h-0 w-[264px] shrink-0 flex-col gap-2.5 rounded-[24px] transition-all duration-150 ${
-              isDropColTarget || isDropNoteTarget
-                ? "bg-white/20 ring-2 ring-dashed ring-sky-500/60"
-                : ""
-            } ${draggingGroupId && col.group?.id === draggingGroupId ? "opacity-55" : ""}`}
+              isDropNoteTarget ? "bg-white/20 ring-2 ring-dashed ring-sky-500/60" : ""
+            }`}
           >
             {/* Pinned group column header pill */}
             <div className="glass-surface flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2">
@@ -307,23 +392,7 @@ export function NotesBoardView({
 
                   {col.group && (
                     <span
-                      draggable
-                      onDragStart={(e) => {
-                        e.stopPropagation();
-                        setColorPopover(null);
-                        setDraggingNoteId(null);
-                        setDraggingGroupId(col.group!.id);
-                        e.dataTransfer.effectAllowed = "move";
-                        e.dataTransfer.setData("application/x-mehub-group", col.group!.id);
-                        const sectionEl = e.currentTarget.closest("section");
-                        if (sectionEl && e.dataTransfer.setDragImage) {
-                          e.dataTransfer.setDragImage(sectionEl, sectionEl.clientWidth - 24, 24);
-                        }
-                      }}
-                      onDragEnd={() => {
-                        setDraggingGroupId(null);
-                        setDragOverGroupId(null);
-                      }}
+                      onPointerDown={(e) => startColDrag(e, col.group!.id, originalIdx)}
                       title="Kéo để sắp xếp cột nhóm"
                       aria-label={`Di chuyển nhóm ${col.name}`}
                       className="shrink-0 cursor-grab touch-none rounded-full p-0.5 text-slate-500/75 transition hover:scale-110 hover:bg-white/60 hover:text-slate-900 active:scale-95 active:cursor-grabbing"
@@ -347,7 +416,6 @@ export function NotesBoardView({
                       if (multiSelect) return;
                       e.stopPropagation();
                       setColorPopover(null);
-                      setDraggingGroupId(null);
                       setDraggingNoteId(note.id);
                       e.dataTransfer.effectAllowed = "move";
                       e.dataTransfer.setData("application/x-mehub-note", note.id);
@@ -428,8 +496,26 @@ export function NotesBoardView({
               </button>
             </div>
           </section>
-          );
-        })}
+            );
+          };
+
+          const rendered: React.ReactNode[] = [];
+          for (let i = 0; i <= others.length; i++) {
+            if (colDrag && i === colDrag.targetIndex) {
+              rendered.push(
+                <div
+                  key="__col-drop-preview__"
+                  style={{ height: Math.max(96, Math.min(colDrag.height, 420)) }}
+                  className="w-[264px] shrink-0 rounded-[24px] border-2 border-dashed border-sky-500/55 bg-sky-500/10 transition-all duration-150"
+                />
+              );
+            }
+            const col = others[i];
+            if (col) rendered.push(renderColumn(col));
+          }
+          if (ungroupedColumn) rendered.push(renderColumn(ungroupedColumn));
+          return rendered;
+        })()}
       </div>
 
       <NoteGroupColorPopover
@@ -437,6 +523,50 @@ export function NotesBoardView({
         onSelectColor={onChangeGroupColor}
         onClose={() => setColorPopover(null)}
       />
+
+      {colDrag &&
+        (() => {
+          const draggedCol = columns.find((c) => c.group?.id === colDrag.groupId);
+          if (!draggedCol) return null;
+          return createPortal(
+            <div
+              style={{
+                position: "fixed",
+                left: 0,
+                top: 0,
+                width: colDrag.width,
+                transform: `translate3d(${colDrag.x}px, ${colDrag.y}px, 0) scale(1.03)`,
+                pointerEvents: "none",
+              }}
+              className="glass-surface z-[120] space-y-2 rounded-[24px] p-2.5 shadow-2xl ring-1 ring-white/80"
+            >
+              <div className="flex items-center gap-2 px-1 py-0.5">
+                <span className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/80 ${draggedCol.color}`} />
+                <span className="min-w-0 flex-1 truncate text-xs font-bold text-slate-900">
+                  {draggedCol.name}
+                </span>
+                <span className="shrink-0 rounded-full bg-slate-900/6 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                  {draggedCol.items.length}
+                </span>
+                <GripVertical className="h-3.5 w-3.5 shrink-0 text-slate-700" />
+              </div>
+              {draggedCol.items.slice(0, 2).map((n) => (
+                <div
+                  key={n.id}
+                  className="truncate rounded-2xl border border-white/65 bg-white/65 px-3 py-2 text-xs font-semibold text-slate-800"
+                >
+                  {n.title}
+                </div>
+              ))}
+              {draggedCol.items.length > 2 && (
+                <p className="px-2 text-[10px] font-medium text-slate-600">
+                  +{draggedCol.items.length - 2} ghi chú khác
+                </p>
+              )}
+            </div>,
+            document.body
+          );
+        })()}
 
       {/* Floating bulk action bar */}
       {renderBulkBar &&
