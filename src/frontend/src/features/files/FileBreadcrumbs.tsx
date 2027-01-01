@@ -70,6 +70,8 @@ export function FileBreadcrumbs({
   const currentTriggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const scrollDirRef = useRef<-1 | 0 | 1>(0);
 
   const [openMenu, setOpenMenu] = useState<OpenMenuKind>(null);
   const [renderedMenu, setRenderedMenu] = useState<OpenMenuKind>(null);
@@ -127,13 +129,61 @@ export function FileBreadcrumbs({
     setOpenMenu(kind);
   }
 
+  function stopAutoScroll() {
+    scrollDirRef.current = 0;
+    if (scrollRafRef.current !== null) {
+      window.cancelAnimationFrame(scrollRafRef.current);
+      scrollRafRef.current = null;
+    }
+  }
+
+  function startAutoScroll(dir: -1 | 1) {
+    if (scrollDirRef.current === dir && scrollRafRef.current !== null) return;
+    scrollDirRef.current = dir;
+    if (scrollRafRef.current !== null) {
+      window.cancelAnimationFrame(scrollRafRef.current);
+    }
+    const tick = () => {
+      const el = menuRef.current;
+      if (!el || scrollDirRef.current === 0) {
+        scrollRafRef.current = null;
+        return;
+      }
+      el.scrollTop += scrollDirRef.current * 4;
+      scrollRafRef.current = window.requestAnimationFrame(tick);
+    };
+    scrollRafRef.current = window.requestAnimationFrame(tick);
+  }
+
+  function updateAutoScrollFromPointer(clientY: number) {
+    const el = menuRef.current;
+    if (!el || el.scrollHeight <= el.clientHeight) {
+      stopAutoScroll();
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    const edgeThreshold = 36;
+    if (clientY - rect.top < edgeThreshold && el.scrollTop > 0) {
+      startAutoScroll(-1);
+    } else if (
+      rect.bottom - clientY < edgeThreshold &&
+      el.scrollTop + el.clientHeight < el.scrollHeight
+    ) {
+      startAutoScroll(1);
+    } else {
+      stopAutoScroll();
+    }
+  }
+
   function closeMenuNow() {
     clearCloseTimer();
+    stopAutoScroll();
     setOpenMenu(null);
   }
 
   function scheduleClose() {
     clearCloseTimer();
+    stopAutoScroll();
     closeTimerRef.current = window.setTimeout(() => {
       setOpenMenu(null);
       closeTimerRef.current = null;
@@ -141,7 +191,10 @@ export function FileBreadcrumbs({
   }
 
   useEffect(() => {
-    return () => clearCloseTimer();
+    return () => {
+      clearCloseTimer();
+      stopAutoScroll();
+    };
   }, []);
 
   useEffect(() => {
@@ -384,6 +437,7 @@ export function FileBreadcrumbs({
                 ? (e) => {
                     e.preventDefault();
                     clearCloseTimer();
+                    updateAutoScrollFromPointer(e.clientY);
                   }
                 : undefined
             }
@@ -391,13 +445,18 @@ export function FileBreadcrumbs({
               activeMenuKind === "hidden"
                 ? (e) => {
                     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      stopAutoScroll();
                       scheduleClose();
                     }
                   }
                 : undefined
             }
             style={{ top: coords.top, left: coords.left, minWidth: 220 }}
-            className={`glass-popover fixed z-[110] max-h-72 max-w-[300px] overflow-y-auto rounded-2xl p-1.5 ${
+            className={`glass-popover fixed z-[110] max-w-[300px] overflow-y-auto rounded-2xl p-1.5 ${
+              activeMenuKind === "hidden"
+                ? "plans-scroll max-h-[196px]"
+                : "max-h-72"
+            } ${
               isExiting
                 ? "animate-drop-out pointer-events-none"
                 : "animate-rise-in"
@@ -421,6 +480,7 @@ export function FileBreadcrumbs({
                       e.preventDefault();
                       e.stopPropagation();
                       clearCloseTimer();
+                      updateAutoScrollFromPointer(e.clientY);
                       e.dataTransfer.dropEffect = "move";
                       onDragTargetChange(targetKey);
                     }}
