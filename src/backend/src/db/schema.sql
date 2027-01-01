@@ -68,6 +68,10 @@ CREATE TABLE IF NOT EXISTS plans (
   end_at TIMESTAMPTZ,
   due_at TIMESTAMPTZ,
   tags TEXT[] NOT NULL DEFAULT '{}',
+  recurrence JSONB,
+  excluded_dates TEXT[] NOT NULL DEFAULT '{}',
+  series_id UUID REFERENCES plans(id) ON DELETE CASCADE,
+  original_date_key TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (end_at IS NULL OR start_at IS NULL OR end_at >= start_at),
@@ -77,6 +81,20 @@ CREATE INDEX IF NOT EXISTS idx_plans_user_id ON plans(user_id);
 CREATE INDEX IF NOT EXISTS idx_plans_item_id ON plans(user_id, item_id);
 CREATE INDEX IF NOT EXISTS idx_plans_user_start ON plans(user_id, start_at);
 CREATE INDEX IF NOT EXISTS idx_plans_user_due ON plans(user_id, due_at);
+
+ALTER TABLE plans
+  ADD COLUMN IF NOT EXISTS recurrence JSONB,
+  ADD COLUMN IF NOT EXISTS excluded_dates TEXT[] NOT NULL DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS series_id UUID REFERENCES plans(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS original_date_key TEXT;
+
+CREATE INDEX IF NOT EXISTS idx_plans_series_id
+  ON plans(user_id, series_id)
+  WHERE series_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_plans_series_original_date
+  ON plans(series_id, original_date_key)
+  WHERE series_id IS NOT NULL AND original_date_key IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS plan_groups (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
