@@ -343,9 +343,9 @@ export function PlansTimeGrid({
       : "grid-cols-[56px_repeat(7,minmax(0,1fr))]";
 
   return (
-    <div className="flex flex-col">
-      {/* Pinned sticky stack: weekday header bar + all-day band always stay fixed while scrolling hours */}
-      <div className="sticky top-0 z-30 mb-1.5 flex shrink-0 flex-col gap-1.5">
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* Separate pinned header stack above the scroll viewport so nothing ever scrolls behind the rounded corners */}
+      <div className="mb-1.5 flex shrink-0 flex-col gap-1.5 md:pr-[18px]">
         <div className="glass-surface rounded-2xl">
           <div className={scope === "week" ? "overflow-x-auto" : ""}>
             <div
@@ -545,13 +545,14 @@ export function PlansTimeGrid({
         )}
       </div>
 
-      {/* Main 24-hour time grid card (scrolls via outer .plans-scroll outside the card) */}
-      <div className="glass-surface overflow-hidden rounded-[22px]">
-        <div
-          ref={scrollRef}
-          className={scope === "week" ? "overflow-x-auto" : ""}
-        >
-          <div className={scope === "week" ? "min-w-[680px]" : "w-full"}>
+      {/* Scroll viewport with scrollbar outside the right edge of the glass card */}
+      <div className="plans-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        <div className="glass-surface overflow-hidden rounded-[22px]">
+          <div
+            ref={scrollRef}
+            className={scope === "week" ? "overflow-x-auto" : ""}
+          >
+            <div className={scope === "week" ? "min-w-[680px]" : "w-full"}>
 
           {/* 24-hour time grid body */}
           <div className={`grid ${gridTemplateCols}`} style={{ height: TOTAL_HEIGHT }}>
@@ -671,6 +672,7 @@ export function PlansTimeGrid({
               );
             })}
           </div>
+        </div>
         </div>
       </div>
       </div>

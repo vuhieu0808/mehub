@@ -985,7 +985,13 @@ export function PlansView() {
           )}
         </div>
 
-        <div className="plans-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        <div
+          className={
+            mode === "month" && calendarScope !== "month"
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+              : "plans-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
+          }
+        >
           {!hasLoaded ? (
             <div className="glass-surface flex items-center justify-center gap-2 rounded-[24px] py-16 text-sm text-slate-700">
               <Loader2 className="h-5 w-5 animate-spin text-sky-600" />
@@ -1028,7 +1034,7 @@ export function PlansView() {
           ) : (
             <div
               key={`mode-${calendarScope}`}
-              className={animateMode ? "tab-enter" : undefined}
+              className={`${animateMode ? "tab-enter " : ""}flex min-h-0 flex-1 flex-col`}
             >
               <PlansTimeGrid
                 scope={calendarScope}
