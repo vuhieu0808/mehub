@@ -4,10 +4,12 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type DragEvent,
 } from "react";
 import {
   ChevronRight,
   Download,
+  Filter,
   Folder,
   FolderInput,
   FolderOpen,
@@ -33,6 +35,7 @@ import type {
 } from "../../lib/types";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { FileEditModal, type FileEditFormData } from "./FileEditModal";
+import { FileFilterSelect } from "./FileFilterSelect";
 import { FolderModal, type FolderFormData } from "./FolderModal";
 import { MoveModal } from "./MoveModal";
 import {
@@ -80,6 +83,13 @@ type DeleteTarget =
     };
 
 const UPLOAD_CONCURRENCY = 2;
+const DRAG_MIME = "application/x-mehub-file-item";
+
+interface DraggedItemPayload {
+  kind: "folder" | "file";
+  id: string;
+  currentParentId: string | null;
+}
 
 export function FilesView() {
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
@@ -128,6 +138,10 @@ export function FilesView() {
   const [deleteStatsLoading, setDeleteStatsLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // Drag-and-drop move state
+  const [draggedItem, setDraggedItem] = useState<DraggedItemPayload | null>(null);
+  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
@@ -723,6 +737,77 @@ export function FilesView() {
     }
   }
 
+  function handleItemDragStart(
+    event: DragEvent<HTMLElement>,
+    payload: DraggedItemPayload
+  ) {
+    setDraggedItem(payload);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData(DRAG_MIME, JSON.stringify(payload));
+  }
+
+  function handleItemDragEnd() {
+    setDraggedItem(null);
+    setDropTargetKey(null);
+  }
+
+  function parseDraggedPayload(event: DragEvent<HTMLElement>): DraggedItemPayload | null {
+    if (draggedItem) return draggedItem;
+    const raw = event.dataTransfer.getData(DRAG_MIME);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as DraggedItemPayload;
+    } catch {
+      return null;
+    }
+  }
+
+  function canDropOnFolder(
+    payload: DraggedItemPayload | null,
+    targetFolderId: string | null
+  ): boolean {
+    if (!payload) return false;
+    if (payload.currentParentId === targetFolderId) return false;
+    if (payload.kind === "folder" && payload.id === targetFolderId) return false;
+    return true;
+  }
+
+  async function handleDropOnTarget(
+    event: DragEvent<HTMLElement>,
+    targetFolderId: string | null
+  ) {
+    event.preventDefault();
+    const payload = parseDraggedPayload(event);
+    setDropTargetKey(null);
+    setDraggedItem(null);
+    if (!canDropOnFolder(payload, targetFolderId) || !payload) return;
+
+    setActionError(null);
+    try {
+      if (payload.kind === "folder") {
+        await apiFetch<{ folder: FolderItem }>(`/api/folders/${payload.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ parentId: targetFolderId }),
+        });
+      } else {
+        await apiFetch<{ file: FileItem }>(`/api/files/${payload.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ folderId: targetFolderId }),
+        });
+      }
+      await refreshCurrent();
+    } catch (err) {
+      setActionError(
+        mapFileError(
+          err,
+          payload.kind === "folder"
+            ? "Không thể di chuyển thư mục."
+            : "Không thể di chuyển tệp tin."
+        )
+      );
+    }
+  }
+
   const hasItems = folders.length > 0 || files.length > 0;
   const hasFilters = Boolean(
     searchInput.trim() || activeQuery || typeFilter !== "all" || tagFilter
@@ -759,35 +844,26 @@ export function FilesView() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <FileFilterSelect
               value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as FileTypeFilter)}
-              aria-label="Lọc theo loại tệp"
-              className="glass-control rounded-full px-3.5 py-2.5 text-sm text-slate-800"
-            >
-              {FILE_TYPE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              options={FILE_TYPE_OPTIONS}
+              onChange={(val) => setTypeFilter(val as FileTypeFilter)}
+              ariaLabel="Lọc theo loại tệp"
+              icon={<Filter className="h-3.5 w-3.5" />}
+              minMenuWidth={168}
+            />
 
-            <div className="relative flex items-center">
-              <Tag className="pointer-events-none absolute left-3 z-10 h-3.5 w-3.5 text-slate-500" />
-              <select
-                value={tagFilter}
-                onChange={(e) => setTagFilter(e.target.value)}
-                aria-label="Lọc theo nhãn"
-                className="glass-control rounded-full py-2.5 pr-3.5 pl-8 text-sm text-slate-800"
-              >
-                <option value="">Tất cả nhãn</option>
-                {availableTags.map((tag) => (
-                  <option key={tag} value={tag}>
-                    #{tag}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FileFilterSelect
+              value={tagFilter}
+              options={[
+                { value: "", label: "Tất cả nhãn" },
+                ...availableTags.map((tag) => ({ value: tag, label: `#${tag}` })),
+              ]}
+              onChange={setTagFilter}
+              ariaLabel="Lọc theo nhãn"
+              icon={<Tag className="h-3.5 w-3.5" />}
+              minMenuWidth={176}
+            />
           </div>
         </div>
 
@@ -872,10 +948,22 @@ export function FilesView() {
           <button
             type="button"
             onClick={() => handleNavigateFolder(null)}
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors duration-150 ${
-              currentFolderId === null
-                ? "font-semibold text-sky-700"
-                : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
+            onDragOver={(e) => {
+              if (!canDropOnFolder(draggedItem, null)) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              setDropTargetKey("crumb-root");
+            }}
+            onDragLeave={() => {
+              if (dropTargetKey === "crumb-root") setDropTargetKey(null);
+            }}
+            onDrop={(e) => void handleDropOnTarget(e, null)}
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-all duration-150 ${
+              dropTargetKey === "crumb-root"
+                ? "bg-sky-500/15 font-semibold text-sky-800 ring-2 ring-sky-500/50"
+                : currentFolderId === null
+                  ? "font-semibold text-sky-700"
+                  : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
             }`}
           >
             <Home className="h-3.5 w-3.5 shrink-0" />
@@ -884,16 +972,30 @@ export function FilesView() {
 
           {breadcrumbs.map((crumb, index) => {
             const isLast = index === breadcrumbs.length - 1;
+            const targetKey = `crumb-${crumb.id}`;
+            const isDropActive = dropTargetKey === targetKey;
             return (
               <span key={crumb.id} className="inline-flex items-center gap-1">
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                 <button
                   type="button"
                   onClick={() => handleNavigateFolder(crumb.id)}
-                  className={`max-w-[200px] truncate rounded-full px-2.5 py-1 transition-colors duration-150 ${
-                    isLast
-                      ? "font-semibold text-sky-700"
-                      : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
+                  onDragOver={(e) => {
+                    if (!canDropOnFolder(draggedItem, crumb.id)) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    setDropTargetKey(targetKey);
+                  }}
+                  onDragLeave={() => {
+                    if (dropTargetKey === targetKey) setDropTargetKey(null);
+                  }}
+                  onDrop={(e) => void handleDropOnTarget(e, crumb.id)}
+                  className={`max-w-[200px] truncate rounded-full px-2.5 py-1 transition-all duration-150 ${
+                    isDropActive
+                      ? "bg-sky-500/15 font-semibold text-sky-800 ring-2 ring-sky-500/50"
+                      : isLast
+                        ? "font-semibold text-sky-700"
+                        : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
                   }`}
                 >
                   {crumb.name}
@@ -1000,100 +1102,145 @@ export function FilesView() {
       ) : (
         <div className="grid gap-3">
           {/* Folders first */}
-          {folders.map((folder) => (
-            <article
-              key={`folder-${folder.id}`}
-              className="glass-surface flex flex-wrap items-start justify-between gap-3 rounded-[24px] p-4 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] sm:items-center"
-            >
-              <button
-                type="button"
-                onClick={() => handleNavigateFolder(folder.id)}
-                className="flex min-w-0 flex-1 items-start gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 sm:items-center"
+          {folders.map((folder) => {
+            const dropKey = `folder-${folder.id}`;
+            const isDropActive = dropTargetKey === dropKey;
+            const isBeingDragged =
+              draggedItem?.kind === "folder" && draggedItem.id === folder.id;
+
+            return (
+              <article
+                key={dropKey}
+                draggable={!uploading && !deleting}
+                onDragStart={(e) =>
+                  handleItemDragStart(e, {
+                    kind: "folder",
+                    id: folder.id,
+                    currentParentId: folder.parentId,
+                  })
+                }
+                onDragEnd={handleItemDragEnd}
+                onDragOver={(e) => {
+                  if (!canDropOnFolder(draggedItem, folder.id)) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  setDropTargetKey(dropKey);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    if (dropTargetKey === dropKey) setDropTargetKey(null);
+                  }
+                }}
+                onDrop={(e) => void handleDropOnTarget(e, folder.id)}
+                className={`glass-surface flex cursor-grab flex-col gap-3 overflow-hidden rounded-[24px] p-4 transition-all duration-150 active:cursor-grabbing sm:flex-row sm:items-center sm:justify-between ${
+                  isDropActive
+                    ? "ring-2 ring-sky-500/60 shadow-[0_12px_28px_-8px_rgba(14,165,233,0.35)]"
+                    : "hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)]"
+                } ${isBeingDragged ? "opacity-55" : ""}`}
               >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-amber-500/20 bg-amber-400/20 text-amber-700">
-                  <Folder className="h-5 w-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="truncate text-sm font-semibold text-slate-900">
-                      {folder.name}
-                    </h3>
-                    {isSearch && folder.folderPath && (
-                      <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-slate-900/10 bg-white/60 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                        <FolderOpen className="h-3 w-3 shrink-0" />
-                        <span className="truncate">{folder.folderPath}</span>
-                      </span>
+                <button
+                  type="button"
+                  onClick={() => handleNavigateFolder(folder.id)}
+                  className="flex min-w-0 flex-1 items-start gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 sm:items-center"
+                >
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-amber-500/20 bg-amber-400/20 text-amber-700">
+                    <Folder className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <h3 className="max-w-full truncate text-sm font-semibold text-slate-900">
+                        {folder.name}
+                      </h3>
+                      {isSearch && folder.folderPath && (
+                        <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-slate-900/10 bg-white/60 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                          <FolderOpen className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{folder.folderPath}</span>
+                        </span>
+                      )}
+                    </div>
+                    {folder.description && (
+                      <p className="mt-0.5 line-clamp-2 max-w-full break-words [overflow-wrap:anywhere] text-xs text-slate-600">
+                        {folder.description}
+                      </p>
+                    )}
+                    {folder.tags.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {folder.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="inline-flex max-w-full items-center truncate rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-800"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
                     )}
                   </div>
-                  {folder.description && (
-                    <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
-                      {folder.description}
-                    </p>
-                  )}
-                  {folder.tags.length > 0 && (
-                    <div className="mt-1.5 flex flex-wrap gap-1">
-                      {folder.tags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="inline-flex items-center rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-800"
-                        >
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </button>
+                </button>
 
-              <div className="flex shrink-0 items-center gap-1.5 self-center">
-                <button
-                  type="button"
-                  onClick={() => openEditFolderModal(folder)}
-                  aria-label={`Sửa thư mục ${folder.name}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:scale-105 hover:bg-white/85 hover:shadow-sm"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Sửa</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void openMoveModal({ kind: "folder", item: folder })}
-                  aria-label={`Di chuyển thư mục ${folder.name}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:scale-105 hover:bg-white/85 hover:shadow-sm"
-                >
-                  <FolderInput className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Di chuyển</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void openDeleteModal({ kind: "folder", item: folder })}
-                  aria-label={`Xóa thư mục ${folder.name}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-rose-500/20 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 transition-all duration-150 hover:scale-105 hover:bg-rose-500/20 hover:shadow-sm"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Xóa</span>
-                </button>
-              </div>
-            </article>
-          ))}
+                <div className="flex shrink-0 items-center justify-end gap-1.5 sm:self-center">
+                  <button
+                    type="button"
+                    onClick={() => openEditFolderModal(folder)}
+                    aria-label={`Sửa thư mục ${folder.name}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:scale-105 hover:bg-white/85 hover:shadow-sm"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Sửa</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void openMoveModal({ kind: "folder", item: folder })}
+                    aria-label={`Di chuyển thư mục ${folder.name}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:scale-105 hover:bg-white/85 hover:shadow-sm"
+                  >
+                    <FolderInput className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Di chuyển</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void openDeleteModal({ kind: "folder", item: folder })}
+                    aria-label={`Xóa thư mục ${folder.name}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-rose-500/20 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 transition-all duration-150 hover:scale-105 hover:bg-rose-500/20 hover:shadow-sm"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Xóa</span>
+                  </button>
+                </div>
+              </article>
+            );
+          })}
 
           {/* Files */}
           {files.map((file) => {
             const Icon = getFileIcon(file.mimeType);
             const isDownloading = downloadingId === file.id;
+            const isBeingDragged =
+              draggedItem?.kind === "file" && draggedItem.id === file.id;
 
             return (
               <article
                 key={file.id}
-                className="glass-surface flex flex-wrap items-start justify-between gap-3 rounded-[24px] p-4 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] sm:items-center"
+                draggable={!uploading && !deleting && !isDownloading}
+                onDragStart={(e) =>
+                  handleItemDragStart(e, {
+                    kind: "file",
+                    id: file.id,
+                    currentParentId: file.folderId,
+                  })
+                }
+                onDragEnd={handleItemDragEnd}
+                className={`glass-surface flex cursor-grab flex-col gap-3 overflow-hidden rounded-[24px] p-4 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] active:cursor-grabbing sm:flex-row sm:items-center sm:justify-between ${
+                  isBeingDragged ? "opacity-55" : ""
+                }`}
               >
                 <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white/60 bg-sky-500/15 text-sky-700">
                     <Icon className="h-5 w-5" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="truncate text-sm font-semibold text-slate-900">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <h3 className="max-w-full truncate text-sm font-semibold text-slate-900">
                         {file.name}
                       </h3>
                       {isSearch && file.folderPath && (
@@ -1104,7 +1251,7 @@ export function FilesView() {
                       )}
                     </div>
                     {file.description && (
-                      <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
+                      <p className="mt-0.5 line-clamp-2 max-w-full break-words [overflow-wrap:anywhere] text-xs text-slate-600">
                         {file.description}
                       </p>
                     )}
@@ -1118,7 +1265,7 @@ export function FilesView() {
                         {file.tags.map((tag) => (
                           <span
                             key={tag}
-                            className="inline-flex items-center rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-800"
+                            className="inline-flex max-w-full items-center truncate rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-800"
                           >
                             #{tag}
                           </span>
@@ -1128,7 +1275,7 @@ export function FilesView() {
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5 self-center">
+                <div className="flex shrink-0 items-center justify-end gap-1.5 sm:self-center">
                   <button
                     type="button"
                     onClick={() => void handleDownload(file)}
