@@ -724,27 +724,37 @@ export function PlansSidebar({
 
                       {isOpen && group.items.length > 0 && (
                         <div className="animate-rise-in space-y-1.5">
-                          {group.items.map((plan) => (
-                            <div
-                              key={plan.id}
-                              onClick={() => onEdit(plan)}
-                              className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-white/60 bg-white/50 px-3 py-2 transition hover:bg-white/75"
-                            >
-                              <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-900">
-                                {plan.title}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={(e) => openActionMenu(e, plan, "backlog")}
-                                onMouseEnter={(e) => openActionMenu(e, plan, "backlog")}
-                                onMouseLeave={scheduleCloseMenu}
-                                aria-label="Lên lịch hoặc tùy chọn"
-                                className="shrink-0 rounded-full p-1 text-slate-600 transition hover:bg-white/75 hover:text-slate-900"
+                          {group.items.map((plan) => {
+                            const meta = PRIORITY_META[plan.priority];
+                            return (
+                              <div
+                                key={plan.id}
+                                onClick={() => onEdit(plan)}
+                                className={`flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-white/60 bg-white/50 px-3 py-2 transition-all duration-150 hover:-translate-y-px hover:bg-white/75 hover:shadow-sm ${meta.borderClass}`}
                               >
-                                <ArrowRight className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ))}
+                                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                  <span className="min-w-0 truncate text-xs font-medium text-slate-900">
+                                    {plan.title}
+                                  </span>
+                                  <span
+                                    className={`inline-flex shrink-0 items-center rounded-full border px-1.5 py-[1px] text-[9px] font-semibold leading-none ${meta.badgeClass}`}
+                                  >
+                                    {meta.code}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => openActionMenu(e, plan, "backlog")}
+                                  onMouseEnter={(e) => openActionMenu(e, plan, "backlog")}
+                                  onMouseLeave={scheduleCloseMenu}
+                                  aria-label="Lên lịch hoặc tùy chọn"
+                                  className="shrink-0 rounded-full p-1 text-slate-600 transition hover:bg-white/75 hover:text-slate-900"
+                                >
+                                  <ArrowRight className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>

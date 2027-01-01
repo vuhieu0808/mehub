@@ -171,9 +171,17 @@ export function PlanModal({
     }
     setDateChoice(choice);
     setShowStartDatePicker(false);
-    if (choice === "today") setDateKey(todayKey);
-    if (choice === "tomorrow") setDateKey(tomorrowKey);
-    if (choice === "after") setDateKey(afterKey);
+    let nextDateKey = dateKey;
+    if (choice === "today") nextDateKey = todayKey;
+    if (choice === "tomorrow") nextDateKey = tomorrowKey;
+    if (choice === "after") nextDateKey = afterKey;
+    if (choice === "today" || choice === "tomorrow" || choice === "after") {
+      setDateKey(nextDateKey);
+      if (endDateKey && nextDateKey > endDateKey) {
+        setEndDateKey(nextDateKey);
+      }
+      setLocalError(null);
+    }
     if (choice === "none") {
       setShowEndDatePicker(false);
       setEndDateKey("");
@@ -371,20 +379,22 @@ export function PlanModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-0.5 rounded-full border border-white/65 bg-white/55 p-1">
+              <div className="grid grid-cols-[repeat(3,minmax(0,1fr))_auto] gap-0.5 rounded-full border border-white/65 bg-white/55 p-1">
                 {(
                   [
                     ["today", "Hôm nay"],
                     ["tomorrow", "Ngày mai"],
                     ["after", "Ngày mốt"],
-                    ["other", dateChoice === "other" ? formatShortDateLabel(dateKey).slice(0, 5) : "Ngày khác"],
+                    ["other", dateChoice === "other" ? formatShortDateLabel(dateKey) : "Ngày khác"],
                   ] as const
                 ).map(([choice, label]) => (
                   <button
                     key={choice}
                     type="button"
                     onClick={() => pickDateChoice(choice)}
-                    className={`rounded-full px-1 py-1.5 text-[11px] font-semibold transition ${
+                    className={`whitespace-nowrap rounded-full py-1.5 text-[11px] font-semibold transition ${
+                      choice === "other" ? "px-2.5" : "px-1"
+                    } ${
                       dateChoice === choice
                         ? "bg-slate-900 text-white shadow-sm"
                         : "text-slate-700 hover:bg-white/60"
@@ -401,6 +411,10 @@ export function PlanModal({
                   onChange={(nextKey) => {
                     setDateKey(nextKey);
                     setDateChoice(resolveChoiceFromKey(nextKey));
+                    if (endDateKey && nextKey > endDateKey) {
+                      setEndDateKey(nextKey);
+                    }
+                    setLocalError(null);
                     setShowStartDatePicker(false);
                   }}
                 />
@@ -461,6 +475,11 @@ export function PlanModal({
                     <GlassDatePicker
                       value={endDateKey}
                       onChange={(nextKey) => {
+                        if (nextKey < dateKey) {
+                          setLocalError("Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.");
+                          return;
+                        }
+                        setLocalError(null);
                         setEndDateKey(nextKey);
                         setShowEndDatePicker(false);
                       }}
