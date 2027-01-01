@@ -31,8 +31,18 @@ interface MockPlan {
   end_at: Date | null;
   due_at: Date | null;
   tags: string[];
+  recurrence: Record<string, unknown> | null;
+  excluded_dates: string[];
+  series_id: string | null;
+  original_date_key: string | null;
   created_at: Date;
   updated_at: Date;
+}
+
+function parseJsonOrNull(value: unknown): Record<string, unknown> | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") return JSON.parse(value) as Record<string, unknown>;
+  return value as Record<string, unknown>;
 }
 
 function toDateOrNull(value: unknown): Date | null {
@@ -95,6 +105,7 @@ function createDb(): DbClient {
       if (sql.startsWith("insert into plans")) {
         planSeq += 1;
         const now = new Date();
+        const isOverride = sql.includes("null, '{}', $11, $12");
         const row: MockPlan = {
           id: `30000000-0000-0000-0000-${String(planSeq).padStart(12, "0")}`,
           user_id: params[0],
@@ -107,11 +118,41 @@ function createDb(): DbClient {
           end_at: toDateOrNull(params[7]),
           due_at: toDateOrNull(params[8]),
           tags: (params[9] as string[]) ?? [],
+          recurrence: isOverride ? null : parseJsonOrNull(params[10]),
+          excluded_dates: [],
+          series_id: isOverride ? String(params[10]) : null,
+          original_date_key: isOverride ? String(params[11]) : null,
           created_at: now,
           updated_at: now,
         };
         plans.push(row);
         return { rows: [row] as T[], rowCount: 1 };
+      }
+      if (
+        sql.includes(
+          "from plans p join items i on i.id = p.item_id where p.user_id = $1 and p.series_id = $2 and p.original_date_key = $3"
+        )
+      ) {
+        const plan = plans.find(
+          (p) =>
+            p.user_id === params[0] &&
+            p.series_id === params[1] &&
+            p.original_date_key === params[2]
+        );
+        if (!plan) return { rows: [] as T[], rowCount: 0 };
+        const item = items.find((i) => i.id === plan.item_id);
+        if (!item) return { rows: [] as T[], rowCount: 0 };
+        return {
+          rows: [
+            {
+              ...plan,
+              title: item.title,
+              body: item.body,
+              updated_at: item.updated_at,
+            },
+          ] as T[],
+          rowCount: 1,
+        };
       }
       if (sql.includes("from plans p join items i on i.id = p.item_id where p.id = $1 and p.user_id = $2")) {
         const plan = plans.find((p) => p.id === params[0] && p.user_id === params[1]);
@@ -272,8 +313,26 @@ function createDb(): DbClient {
         });
         return { rows: rows as T[], rowCount: rows.length };
       }
+      if (sql.startsWith("update plans set recurrence = $1::jsonb, excluded_dates = $2")) {
+        const plan = plans.find((p) => p.id === params[2] && p.user_id === params[3]);
+        if (!plan) return { rows: [] as T[], rowCount: 0 };
+        plan.recurrence = parseJsonOrNull(params[0]);
+        plan.excluded_dates = (params[1] as string[]) ?? [];
+        plan.updated_at = new Date();
+        return { rows: [plan] as T[], rowCount: 1 };
+      }
+      if (sql.startsWith("update plans set excluded_dates = array_append")) {
+        const dateKey = String(params[0]);
+        const plan = plans.find((p) => p.id === params[1] && p.user_id === params[2]);
+        if (!plan) return { rows: [] as T[], rowCount: 0 };
+        if (!plan.excluded_dates.includes(dateKey)) {
+          plan.excluded_dates.push(dateKey);
+          plan.updated_at = new Date();
+        }
+        return { rows: [plan] as T[], rowCount: 1 };
+      }
       if (sql.startsWith("update plans set")) {
-        const plan = plans.find((p) => p.id === params[8] && p.user_id === params[9]);
+        const plan = plans.find((p) => p.id === params[9] && p.user_id === params[10]);
         if (!plan) return { rows: [] as T[], rowCount: 0 };
         plan.kind = params[0] as "task" | "event";
         plan.priority = Number(params[1]);
@@ -283,13 +342,65 @@ function createDb(): DbClient {
         plan.end_at = toDateOrNull(params[5]);
         plan.due_at = toDateOrNull(params[6]);
         plan.tags = (params[7] as string[]) ?? [];
+        plan.recurrence = parseJsonOrNull(params[8]);
         plan.updated_at = new Date();
         return { rows: [plan] as T[], rowCount: 1 };
+      }
+      if (sql.startsWith("select item_id from plans where user_id = $1 and series_id = $2")) {
+        const matched = plans
+          .filter((p) => p.user_id === params[0] && p.series_id === params[1])
+          .map((p) => ({ item_id: p.item_id }));
+        return { rows: matched as T[], rowCount: matched.length };
+      }
+      if (
+        sql.startsWith(
+          "delete from plans where user_id = $1 and series_id = $2 and original_date_key = $3"
+        )
+      ) {
+        const removed: Array<{ item_id: string }> = [];
+        for (let i = plans.length - 1; i >= 0; i -= 1) {
+          const p = plans[i];
+          if (
+            p.user_id === params[0] &&
+            p.series_id === params[1] &&
+            p.original_date_key === params[2]
+          ) {
+            removed.push({ item_id: p.item_id });
+            plans.splice(i, 1);
+          }
+        }
+        return { rows: removed as T[], rowCount: removed.length };
+      }
+      if (
+        sql.startsWith(
+          "delete from plans where user_id = $1 and series_id = $2 and original_date_key >= $3"
+        )
+      ) {
+        const removed: Array<{ item_id: string }> = [];
+        for (let i = plans.length - 1; i >= 0; i -= 1) {
+          const p = plans[i];
+          if (
+            p.user_id === params[0] &&
+            p.series_id === params[1] &&
+            p.original_date_key !== null &&
+            p.original_date_key >= String(params[2])
+          ) {
+            removed.push({ item_id: p.item_id });
+            plans.splice(i, 1);
+          }
+        }
+        return { rows: removed as T[], rowCount: removed.length };
       }
       if (sql.startsWith("delete from plans where id = $1 and user_id = $2")) {
         const idx = plans.findIndex((p) => p.id === params[0] && p.user_id === params[1]);
         if (idx === -1) return { rows: [] as T[], rowCount: 0 };
         const [removed] = plans.splice(idx, 1);
+        // Simulate ON DELETE CASCADE for child overrides
+        for (let i = plans.length - 1; i >= 0; i -= 1) {
+          if (plans[i].series_id === removed.id) {
+            plans.splice(i, 1);
+          }
+        }
         return { rows: [{ item_id: removed.item_id }] as T[], rowCount: 1 };
       }
       throw new Error(`Unhandled query: ${sql}`);
@@ -694,6 +805,283 @@ describe("plans routes", () => {
       payload: { status: "done" },
     });
     expect(badPatchId.statusCode).toBe(400);
+
+    await app.close();
+  });
+
+  it("supports creating recurring events/tasks and rejects recurrence on unscheduled tasks", async () => {
+    const app = await buildApp({ db: createDb(), env });
+    const tokenA = signAccessToken({ id: "u1", role: "member" }, env);
+
+    const badTask = await app.inject({
+      method: "POST",
+      url: "/api/plans",
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: {
+        kind: "task",
+        title: "Unscheduled Recurring",
+        dueAt: null,
+        recurrence: { freq: "daily", interval: 1, endType: "never" },
+      },
+    });
+    expect(badTask.statusCode).toBe(400);
+
+    const eventRes = await app.inject({
+      method: "POST",
+      url: "/api/plans",
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: {
+        kind: "event",
+        title: "Weekly Sync",
+        startAt: "2027-01-04T09:00:00.000Z",
+        endAt: "2027-01-04T10:00:00.000Z",
+        recurrence: {
+          freq: "weekly",
+          interval: 1,
+          byWeekdays: [3, 1, 1],
+          endType: "after",
+          endCount: 5,
+        },
+      },
+    });
+    expect(eventRes.statusCode).toBe(201);
+    expect(eventRes.json().plan.recurrence).toEqual({
+      freq: "weekly",
+      interval: 1,
+      byWeekdays: [1, 3],
+      endType: "after",
+      endCount: 5,
+    });
+    expect(eventRes.json().plan.excludedDates).toEqual([]);
+    expect(eventRes.json().plan.seriesId).toBeNull();
+    expect(eventRes.json().plan.originalDateKey).toBeNull();
+
+    const taskRes = await app.inject({
+      method: "POST",
+      url: "/api/plans",
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: {
+        kind: "task",
+        title: "Daily Review",
+        dueAt: "2027-01-04T17:00:00.000Z",
+        recurrence: { freq: "daily", interval: 1, endType: "never" },
+      },
+    });
+    expect(taskRes.statusCode).toBe(201);
+    expect(taskRes.json().plan.recurrence).toEqual({
+      freq: "daily",
+      interval: 1,
+      endType: "never",
+    });
+
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/plans",
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().plans).toHaveLength(2);
+    expect(list.json().plans.find((p: { title: string }) => p.title === "Weekly Sync").recurrence).toEqual({
+      freq: "weekly",
+      interval: 1,
+      byWeekdays: [1, 3],
+      endType: "after",
+      endCount: 5,
+    });
+
+    await app.close();
+  });
+
+  it("handles PATCH scopes: this creates override, following trims master and spawns new master", async () => {
+    const app = await buildApp({ db: createDb(), env });
+    const tokenA = signAccessToken({ id: "u1", role: "member" }, env);
+
+    const masterRes = await app.inject({
+      method: "POST",
+      url: "/api/plans",
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: {
+        kind: "event",
+        title: "Standup",
+        startAt: "2027-01-01T09:00:00.000Z",
+        endAt: "2027-01-01T09:30:00.000Z",
+        recurrence: { freq: "daily", interval: 1, endType: "never" },
+      },
+    });
+    expect(masterRes.statusCode).toBe(201);
+    const master = masterRes.json().plan;
+
+    const patchThis = await app.inject({
+      method: "PATCH",
+      url: `/api/plans/${master.id}`,
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: {
+        scope: "this",
+        occurrenceDateKey: "2027-01-03",
+        title: "Standup (Special)",
+        startAt: "2027-01-03T11:00:00.000Z",
+        endAt: "2027-01-03T11:30:00.000Z",
+      },
+    });
+    expect(patchThis.statusCode).toBe(200);
+    const override = patchThis.json().plan;
+    expect(override.seriesId).toBe(master.id);
+    expect(override.originalDateKey).toBe("2027-01-03");
+    expect(override.title).toBe("Standup (Special)");
+    expect(override.recurrence).toBeNull();
+    expect(override.id).not.toBe(master.id);
+
+    const patchFollowing = await app.inject({
+      method: "PATCH",
+      url: `/api/plans/${master.id}`,
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: {
+        scope: "following",
+        occurrenceDateKey: "2027-01-05",
+        title: "Standup v2",
+        startAt: "2027-01-05T10:00:00.000Z",
+        endAt: "2027-01-05T10:30:00.000Z",
+      },
+    });
+    expect(patchFollowing.statusCode).toBe(200);
+    const newMaster = patchFollowing.json().plan;
+    expect(newMaster.id).not.toBe(master.id);
+    expect(newMaster.seriesId).toBeNull();
+    expect(newMaster.title).toBe("Standup v2");
+    expect(newMaster.recurrence).toEqual({ freq: "daily", interval: 1, endType: "never" });
+
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/plans",
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    const plans = list.json().plans as Array<{
+      id: string;
+      title: string;
+      seriesId: string | null;
+      recurrence: { endType: string; endDate?: string } | null;
+    }>;
+    const oldMasterAfter = plans.find((p) => p.id === master.id)!;
+    expect(oldMasterAfter.title).toBe("Standup");
+    expect(oldMasterAfter.recurrence).toEqual({
+      freq: "daily",
+      interval: 1,
+      endType: "on",
+      endDate: "2027-01-04",
+    });
+    // Override before split date (2027-01-03 < 2027-01-05) stays intact
+    expect(plans.some((p) => p.id === override.id)).toBe(true);
+
+    await app.close();
+  });
+
+  it("handles DELETE scopes: this excludes date and removes override, following trims and removes future overrides, all cascades", async () => {
+    const app = await buildApp({ db: createDb(), env });
+    const tokenA = signAccessToken({ id: "u1", role: "member" }, env);
+
+    const masterRes = await app.inject({
+      method: "POST",
+      url: "/api/plans",
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: {
+        kind: "event",
+        title: "Daily Class",
+        startAt: "2027-01-01T08:00:00.000Z",
+        endAt: "2027-01-01T09:00:00.000Z",
+        recurrence: { freq: "daily", interval: 1, endType: "never" },
+      },
+    });
+    const master = masterRes.json().plan;
+
+    // Create two overrides: one on 2027-01-03, one on 2027-01-06
+    const ov1 = (
+      await app.inject({
+        method: "PATCH",
+        url: `/api/plans/${master.id}`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: { scope: "this", occurrenceDateKey: "2027-01-03", title: "Class Ov1" },
+      })
+    ).json().plan;
+    const ov2 = (
+      await app.inject({
+        method: "PATCH",
+        url: `/api/plans/${master.id}`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: { scope: "this", occurrenceDateKey: "2027-01-06", title: "Class Ov2" },
+      })
+    ).json().plan;
+    const ovEarly = (
+      await app.inject({
+        method: "PATCH",
+        url: `/api/plans/${master.id}`,
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: { scope: "this", occurrenceDateKey: "2027-01-02", title: "Class Early" },
+      })
+    ).json().plan;
+
+    // DELETE scope=this on 2027-01-03
+    const delThis = await app.inject({
+      method: "DELETE",
+      url: `/api/plans/${master.id}?scope=this&occurrenceDateKey=2027-01-03`,
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(delThis.statusCode).toBe(204);
+
+    let plans = (
+      await app.inject({
+        method: "GET",
+        url: "/api/plans",
+        headers: { authorization: `Bearer ${tokenA}` },
+      })
+    ).json().plans as Array<{
+      id: string;
+      excludedDates: string[];
+      recurrence: { endType: string; endDate?: string } | null;
+    }>;
+    expect(plans.find((p) => p.id === master.id)?.excludedDates).toContain("2027-01-03");
+    expect(plans.some((p) => p.id === ov1.id)).toBe(false);
+    expect(plans.some((p) => p.id === ov2.id)).toBe(true);
+
+    // DELETE scope=following on 2027-01-05
+    const delFollowing = await app.inject({
+      method: "DELETE",
+      url: `/api/plans/${master.id}?scope=following&occurrenceDateKey=2027-01-05`,
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(delFollowing.statusCode).toBe(204);
+
+    plans = (
+      await app.inject({
+        method: "GET",
+        url: "/api/plans",
+        headers: { authorization: `Bearer ${tokenA}` },
+      })
+    ).json().plans;
+    expect(plans.find((p) => p.id === master.id)?.recurrence).toEqual({
+      freq: "daily",
+      interval: 1,
+      endType: "on",
+      endDate: "2027-01-04",
+    });
+    expect(plans.some((p) => p.id === ov2.id)).toBe(false);
+    expect(plans.some((p) => p.id === ovEarly.id)).toBe(true);
+
+    // DELETE scope=all cascades remaining overrides
+    const delAll = await app.inject({
+      method: "DELETE",
+      url: `/api/plans/${master.id}?scope=all`,
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(delAll.statusCode).toBe(204);
+
+    plans = (
+      await app.inject({
+        method: "GET",
+        url: "/api/plans",
+        headers: { authorization: `Bearer ${tokenA}` },
+      })
+    ).json().plans;
+    expect(plans).toHaveLength(0);
 
     await app.close();
   });

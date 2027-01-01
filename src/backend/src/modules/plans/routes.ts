@@ -5,6 +5,41 @@ import type { DbClient } from "../../db/pool.js";
 const planKindSchema = z.enum(["task", "event"]);
 const planStatusSchema = z.enum(["todo", "in_progress", "done"]);
 const isoDateSchema = z.string().datetime({ offset: true });
+const dateKeySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const recurrenceScopeSchema = z.enum(["this", "following", "all"]);
+
+const recurrenceRuleSchema = z
+  .object({
+    freq: z.enum(["daily", "weekly", "monthly", "yearly"]),
+    interval: z.number().int().min(1).max(365),
+    byWeekdays: z
+      .array(z.number().int().min(0).max(6))
+      .max(7)
+      .transform((arr) => Array.from(new Set(arr)).sort((a, b) => a - b))
+      .optional(),
+    monthlyMode: z.enum(["dayOfMonth", "nthWeekday"]).optional(),
+    endType: z.enum(["never", "on", "after"]),
+    endDate: dateKeySchema.optional(),
+    endCount: z.number().int().min(1).max(999).optional(),
+  })
+  .superRefine((rule, ctx) => {
+    if (rule.endType === "on" && !rule.endDate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "endDate là bắt buộc khi endType là 'on'.",
+        path: ["endDate"],
+      });
+    }
+    if (rule.endType === "after" && rule.endCount === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "endCount là bắt buộc khi endType là 'after'.",
+        path: ["endCount"],
+      });
+    }
+  });
+
+type RecurrenceRule = z.infer<typeof recurrenceRuleSchema>;
 
 const tagsSchema = z
   .array(z.string())
@@ -24,11 +59,20 @@ const createPlanSchema = z.object({
   endAt: isoDateSchema.nullable().optional(),
   dueAt: isoDateSchema.nullable().optional(),
   tags: tagsSchema,
+  recurrence: recurrenceRuleSchema.nullable().optional(),
   itemId: z.string().uuid().nullable().optional(),
   noteId: z.string().uuid().nullable().optional(),
 });
 
-const patchPlanSchema = createPlanSchema.partial();
+const patchPlanSchema = createPlanSchema.partial().extend({
+  scope: recurrenceScopeSchema.optional(),
+  occurrenceDateKey: dateKeySchema.optional(),
+});
+
+const deletePlanQuerySchema = z.object({
+  scope: recurrenceScopeSchema.optional(),
+  occurrenceDateKey: dateKeySchema.optional(),
+});
 
 const idParamSchema = z.object({
   id: z.string().uuid(),
@@ -67,6 +111,10 @@ interface PlanMetaRow {
   end_at: string | Date | null;
   due_at: string | Date | null;
   tags: string[] | null;
+  recurrence: RecurrenceRule | null;
+  excluded_dates: string[] | null;
+  series_id: string | null;
+  original_date_key: string | null;
   created_at: string | Date;
   updated_at: string | Date;
 }
@@ -76,11 +124,33 @@ interface PlanRow extends PlanMetaRow {
   body: string;
 }
 
+const PLAN_META_COLS =
+  "id, item_id, kind, priority, status, all_day, start_at, end_at, due_at, tags, recurrence, excluded_dates, series_id, original_date_key, created_at, updated_at";
+const PLAN_SELECT_COLS =
+  "p.id, p.item_id, p.kind, p.priority, p.status, p.all_day, p.start_at, p.end_at, p.due_at, p.tags, p.recurrence, p.excluded_dates, p.series_id, p.original_date_key, p.created_at, i.title, i.body, i.updated_at";
+
 function toIso(value: string | Date): string;
 function toIso(value: string | Date | null): string | null;
 function toIso(value: string | Date | null): string | null {
   if (value === null) return null;
   return value instanceof Date ? value.toISOString() : value;
+}
+
+function addDaysToDateKey(dateKey: string, days: number): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(
+    dt.getUTCDate()
+  ).padStart(2, "0")}`;
+}
+
+function toUtcDateKey(value: string | Date | null): string | null {
+  if (!value) return null;
+  const dt = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(dt.getTime())) return null;
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(
+    dt.getUTCDate()
+  ).padStart(2, "0")}`;
 }
 
 function mapPlan(row: PlanRow) {
@@ -98,9 +168,41 @@ function mapPlan(row: PlanRow) {
     endAt: toIso(row.end_at),
     dueAt: toIso(row.due_at),
     tags: row.tags ?? [],
+    recurrence: row.recurrence ?? null,
+    excludedDates: row.excluded_dates ?? [],
+    seriesId: row.series_id ?? null,
+    originalDateKey: row.original_date_key ?? null,
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
   };
+}
+
+async function cleanupOrphanItems(db: DbClient, itemIds: string[]) {
+  const uniqueIds = Array.from(new Set(itemIds.filter(Boolean)));
+  for (const itemId of uniqueIds) {
+    await db.query(
+      `DELETE FROM items
+       WHERE id = $1
+         AND NOT EXISTS (SELECT 1 FROM notes WHERE item_id = $1)
+         AND NOT EXISTS (SELECT 1 FROM plans WHERE item_id = $1)`,
+      [itemId]
+    );
+  }
+}
+
+async function fetchPlanById(db: DbClient, id: string, userId: string): Promise<PlanRow | null> {
+  const res = await db.query<PlanRow>(
+    `SELECT ${PLAN_SELECT_COLS}
+     FROM plans p
+     JOIN items i ON i.id = p.item_id
+     WHERE p.id = $1 AND p.user_id = $2`,
+    [id, userId]
+  );
+  return res.rows[0] ?? null;
+}
+
+function serializeRecurrence(rule: RecurrenceRule | null): string | null {
+  return rule ? JSON.stringify(rule) : null;
 }
 
 function parsePriorityList(raw: string | undefined): number[] | null {
@@ -237,7 +339,7 @@ export function registerPlanRoutes(
     }
 
     const res = await db.query<PlanRow>(
-      `SELECT p.id, p.item_id, p.kind, p.priority, p.status, p.all_day, p.start_at, p.end_at, p.due_at, p.tags, p.created_at, i.title, i.body, i.updated_at
+      `SELECT ${PLAN_SELECT_COLS}
        FROM plans p
        JOIN items i ON i.id = p.item_id
        WHERE ${conditions.join(" AND ")}
@@ -260,6 +362,14 @@ export function registerPlanRoutes(
     });
     if (!normalized.ok) {
       return reply.code(400).send({ error: "INVALID_INPUT", message: normalized.message });
+    }
+
+    const recurrence = parsed.data.recurrence ?? null;
+    if (parsed.data.kind === "task" && normalized.dueAt === null && recurrence !== null) {
+      return reply.code(400).send({
+        error: "INVALID_INPUT",
+        message: "Công việc chưa có ngày không thể đặt lặp lại.",
+      });
     }
 
     const linkedItemId = parsed.data.itemId ?? parsed.data.noteId ?? null;
@@ -289,9 +399,9 @@ export function registerPlanRoutes(
     }
 
     const res = await db.query<PlanMetaRow>(
-      `INSERT INTO plans (user_id, item_id, kind, priority, status, all_day, start_at, end_at, due_at, tags)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       RETURNING id, item_id, kind, priority, status, all_day, start_at, end_at, due_at, tags, created_at, updated_at`,
+      `INSERT INTO plans (user_id, item_id, kind, priority, status, all_day, start_at, end_at, due_at, tags, recurrence, excluded_dates, series_id, original_date_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, '{}', NULL, NULL)
+       RETURNING ${PLAN_META_COLS}`,
       [
         request.authUser!.id,
         itemRow.id,
@@ -303,6 +413,7 @@ export function registerPlanRoutes(
         normalized.endAt,
         normalized.dueAt,
         parsed.data.tags,
+        serializeRecurrence(recurrence),
       ]
     );
     const planRow = res.rows[0];
@@ -325,96 +436,329 @@ export function registerPlanRoutes(
     if (!parsed.success) {
       return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
     }
-    const existingRes = await db.query<PlanRow>(
-      `SELECT p.id, p.item_id, p.kind, p.priority, p.status, p.all_day, p.start_at, p.end_at, p.due_at, p.tags, p.created_at, i.title, i.body, i.updated_at
-       FROM plans p
-       JOIN items i ON i.id = p.item_id
-       WHERE p.id = $1 AND p.user_id = $2`,
-      [paramsParsed.data.id, request.authUser!.id]
-    );
-    const current = existingRes.rows[0];
+    const userId = request.authUser!.id;
+    const current = await fetchPlanById(db, paramsParsed.data.id, userId);
     if (!current) {
       return reply.code(404).send({ error: "NOT_FOUND" });
     }
 
-    const nextKind = parsed.data.kind ?? current.kind;
-    const nextStartAt =
-      parsed.data.startAt !== undefined ? parsed.data.startAt : toIso(current.start_at);
-    const nextEndAt =
-      parsed.data.endAt !== undefined ? parsed.data.endAt : toIso(current.end_at);
-    const nextDueAt =
-      parsed.data.dueAt !== undefined ? parsed.data.dueAt : toIso(current.due_at);
+    const { scope, occurrenceDateKey } = parsed.data;
 
-    const normalized = normalizeAndValidatePlan({
-      kind: nextKind,
-      startAt: nextStartAt,
-      endAt: nextEndAt,
-      dueAt: nextDueAt,
-    });
-    if (!normalized.ok) {
-      return reply.code(400).send({ error: "INVALID_INPUT", message: normalized.message });
+    async function applyInPlaceUpdate(target: PlanRow, forcedRecurrence?: RecurrenceRule | null) {
+      const nextKind = parsed.data!.kind ?? target.kind;
+      const nextStartAt =
+        parsed.data!.startAt !== undefined ? parsed.data!.startAt : toIso(target.start_at);
+      const nextEndAt =
+        parsed.data!.endAt !== undefined ? parsed.data!.endAt : toIso(target.end_at);
+      const nextDueAt =
+        parsed.data!.dueAt !== undefined ? parsed.data!.dueAt : toIso(target.due_at);
+      const nextRecurrence =
+        forcedRecurrence !== undefined
+          ? forcedRecurrence
+          : parsed.data!.recurrence !== undefined
+            ? parsed.data!.recurrence
+            : target.recurrence;
+
+      const normalized = normalizeAndValidatePlan({
+        kind: nextKind,
+        startAt: nextStartAt,
+        endAt: nextEndAt,
+        dueAt: nextDueAt,
+      });
+      if (!normalized.ok) {
+        return { error: normalized.message as string };
+      }
+      if (nextKind === "task" && normalized.dueAt === null && nextRecurrence !== null) {
+        return { error: "Công việc chưa có ngày không thể đặt lặp lại." };
+      }
+
+      let title = target.title;
+      let body = target.body;
+      let updatedAt = target.updated_at;
+
+      if (parsed.data!.title !== undefined || parsed.data!.description !== undefined) {
+        const nextTitle =
+          parsed.data!.title !== undefined ? parsed.data!.title.trim() : target.title;
+        const nextBody =
+          parsed.data!.description !== undefined
+            ? parsed.data!.description?.trim() ?? ""
+            : target.body;
+        const itemRes = await db.query<ItemRow>(
+          `UPDATE items SET
+             title = $1,
+             body = $2,
+             updated_at = now()
+           WHERE id = $3 AND user_id = $4
+           RETURNING id, title, body, created_at, updated_at`,
+          [nextTitle, nextBody, target.item_id, userId]
+        );
+        if (itemRes.rows[0]) {
+          title = itemRes.rows[0].title;
+          body = itemRes.rows[0].body;
+          updatedAt = itemRes.rows[0].updated_at;
+        }
+      }
+
+      const res = await db.query<PlanMetaRow>(
+        `UPDATE plans SET
+           kind = $1,
+           priority = $2,
+           status = $3,
+           all_day = $4,
+           start_at = $5,
+           end_at = $6,
+           due_at = $7,
+           tags = $8,
+           recurrence = $9::jsonb,
+           updated_at = now()
+         WHERE id = $10 AND user_id = $11
+         RETURNING ${PLAN_META_COLS}`,
+        [
+          nextKind,
+          parsed.data!.priority ?? target.priority,
+          parsed.data!.status ?? target.status,
+          parsed.data!.allDay ?? target.all_day,
+          normalized.startAt,
+          normalized.endAt,
+          normalized.dueAt,
+          parsed.data!.tags ?? target.tags ?? [],
+          serializeRecurrence(nextRecurrence),
+          target.id,
+          userId,
+        ]
+      );
+      return {
+        plan: mapPlan({
+          ...res.rows[0],
+          title,
+          body,
+          updated_at: updatedAt,
+        }),
+      };
     }
 
-    let title = current.title;
-    let body = current.body;
-    let updatedAt = current.updated_at;
+    if (!scope || (!current.recurrence && !current.series_id)) {
+      const outcome = await applyInPlaceUpdate(current);
+      if ("error" in outcome) {
+        return reply.code(400).send({ error: "INVALID_INPUT", message: outcome.error });
+      }
+      return { plan: outcome.plan };
+    }
 
-    if (parsed.data.title !== undefined || parsed.data.description !== undefined) {
-      const nextTitle = parsed.data.title !== undefined ? parsed.data.title.trim() : current.title;
+    if (scope === "this") {
+      if (!occurrenceDateKey) {
+        return reply.code(400).send({
+          error: "INVALID_INPUT",
+          message: "occurrenceDateKey là bắt buộc khi scope là 'this'.",
+        });
+      }
+      const masterId = current.series_id ?? current.id;
+      const existingOverrideRes = await db.query<PlanRow>(
+        `SELECT ${PLAN_SELECT_COLS}
+         FROM plans p
+         JOIN items i ON i.id = p.item_id
+         WHERE p.user_id = $1 AND p.series_id = $2 AND p.original_date_key = $3`,
+        [userId, masterId, occurrenceDateKey]
+      );
+      if (existingOverrideRes.rows[0]) {
+        const outcome = await applyInPlaceUpdate(existingOverrideRes.rows[0], null);
+        if ("error" in outcome) {
+          return reply.code(400).send({ error: "INVALID_INPUT", message: outcome.error });
+        }
+        return { plan: outcome.plan };
+      }
+
+      const nextKind = parsed.data.kind ?? current.kind;
+      const nextStartAt =
+        parsed.data.startAt !== undefined ? parsed.data.startAt : toIso(current.start_at);
+      const nextEndAt =
+        parsed.data.endAt !== undefined ? parsed.data.endAt : toIso(current.end_at);
+      const nextDueAt =
+        parsed.data.dueAt !== undefined ? parsed.data.dueAt : toIso(current.due_at);
+      const normalized = normalizeAndValidatePlan({
+        kind: nextKind,
+        startAt: nextStartAt,
+        endAt: nextEndAt,
+        dueAt: nextDueAt,
+      });
+      if (!normalized.ok) {
+        return reply.code(400).send({ error: "INVALID_INPUT", message: normalized.message });
+      }
+
+      const nextTitle =
+        parsed.data.title !== undefined ? parsed.data.title.trim() : current.title;
       const nextBody =
         parsed.data.description !== undefined
           ? parsed.data.description?.trim() ?? ""
           : current.body;
+
       const itemRes = await db.query<ItemRow>(
-        `UPDATE items SET
-           title = $1,
-           body = $2,
-           updated_at = now()
-         WHERE id = $3 AND user_id = $4
+        `INSERT INTO items (user_id, title, body)
+         VALUES ($1, $2, $3)
          RETURNING id, title, body, created_at, updated_at`,
-        [nextTitle, nextBody, current.item_id, request.authUser!.id]
+        [userId, nextTitle, nextBody]
       );
-      if (itemRes.rows[0]) {
-        title = itemRes.rows[0].title;
-        body = itemRes.rows[0].body;
-        updatedAt = itemRes.rows[0].updated_at;
-      }
+      const newItem = itemRes.rows[0];
+
+      const overrideRes = await db.query<PlanMetaRow>(
+        `INSERT INTO plans (user_id, item_id, kind, priority, status, all_day, start_at, end_at, due_at, tags, recurrence, excluded_dates, series_id, original_date_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULL, '{}', $11, $12)
+         RETURNING ${PLAN_META_COLS}`,
+        [
+          userId,
+          newItem.id,
+          nextKind,
+          parsed.data.priority ?? current.priority,
+          parsed.data.status ?? current.status,
+          parsed.data.allDay ?? current.all_day,
+          normalized.startAt,
+          normalized.endAt,
+          normalized.dueAt,
+          parsed.data.tags ?? current.tags ?? [],
+          masterId,
+          occurrenceDateKey,
+        ]
+      );
+      return {
+        plan: mapPlan({
+          ...overrideRes.rows[0],
+          title: newItem.title,
+          body: newItem.body,
+          updated_at: newItem.updated_at,
+        }),
+      };
     }
 
-    const res = await db.query<PlanMetaRow>(
-      `UPDATE plans SET
-         kind = $1,
-         priority = $2,
-         status = $3,
-         all_day = $4,
-         start_at = $5,
-         end_at = $6,
-         due_at = $7,
-         tags = $8,
-         updated_at = now()
-       WHERE id = $9 AND user_id = $10
-       RETURNING id, item_id, kind, priority, status, all_day, start_at, end_at, due_at, tags, created_at, updated_at`,
-      [
-        nextKind,
-        parsed.data.priority ?? current.priority,
-        parsed.data.status ?? current.status,
-        parsed.data.allDay ?? current.all_day,
-        normalized.startAt,
-        normalized.endAt,
-        normalized.dueAt,
-        parsed.data.tags ?? current.tags ?? [],
-        paramsParsed.data.id,
-        request.authUser!.id,
-      ]
-    );
-    return {
-      plan: mapPlan({
-        ...res.rows[0],
-        title,
-        body,
-        updated_at: updatedAt,
-      }),
-    };
+    if (scope === "following") {
+      if (!occurrenceDateKey) {
+        return reply.code(400).send({
+          error: "INVALID_INPUT",
+          message: "occurrenceDateKey là bắt buộc khi scope là 'following'.",
+        });
+      }
+      const masterId = current.series_id ?? current.id;
+      const master = masterId === current.id ? current : await fetchPlanById(db, masterId, userId);
+      if (!master) {
+        return reply.code(404).send({ error: "NOT_FOUND" });
+      }
+
+      const prevDayKey = addDaysToDateKey(occurrenceDateKey, -1);
+      const masterStartKey = toUtcDateKey(master.kind === "task" ? master.due_at : master.start_at);
+
+      if (masterStartKey && occurrenceDateKey <= masterStartKey) {
+        const deletedOverrides = await db.query<{ item_id: string }>(
+          `DELETE FROM plans WHERE user_id = $1 AND series_id = $2 AND original_date_key >= $3 RETURNING item_id`,
+          [userId, master.id, occurrenceDateKey]
+        );
+        const outcome = await applyInPlaceUpdate(master);
+        if ("error" in outcome) {
+          return reply.code(400).send({ error: "INVALID_INPUT", message: outcome.error });
+        }
+        await cleanupOrphanItems(
+          db,
+          deletedOverrides.rows.map((r) => r.item_id)
+        );
+        return { plan: outcome.plan };
+      }
+
+      const nextKind = parsed.data.kind ?? master.kind;
+      const nextStartAt =
+        parsed.data.startAt !== undefined ? parsed.data.startAt : toIso(master.start_at);
+      const nextEndAt =
+        parsed.data.endAt !== undefined ? parsed.data.endAt : toIso(master.end_at);
+      const nextDueAt =
+        parsed.data.dueAt !== undefined ? parsed.data.dueAt : toIso(master.due_at);
+      const nextRecurrence =
+        parsed.data.recurrence !== undefined ? parsed.data.recurrence : master.recurrence;
+
+      const normalized = normalizeAndValidatePlan({
+        kind: nextKind,
+        startAt: nextStartAt,
+        endAt: nextEndAt,
+        dueAt: nextDueAt,
+      });
+      if (!normalized.ok) {
+        return reply.code(400).send({ error: "INVALID_INPUT", message: normalized.message });
+      }
+      if (nextKind === "task" && normalized.dueAt === null && nextRecurrence !== null) {
+        return reply.code(400).send({
+          error: "INVALID_INPUT",
+          message: "Công việc chưa có ngày không thể đặt lặp lại.",
+        });
+      }
+
+      const trimmedRecurrence: RecurrenceRule | null = master.recurrence
+        ? { ...master.recurrence, endType: "on", endDate: prevDayKey }
+        : null;
+      const prunedExcluded = (master.excluded_dates ?? []).filter((d) => d < occurrenceDateKey);
+
+      await db.query(
+        `UPDATE plans SET recurrence = $1::jsonb, excluded_dates = $2, updated_at = now() WHERE id = $3 AND user_id = $4`,
+        [serializeRecurrence(trimmedRecurrence), prunedExcluded, master.id, userId]
+      );
+
+      const deletedOverrides = await db.query<{ item_id: string }>(
+        `DELETE FROM plans WHERE user_id = $1 AND series_id = $2 AND original_date_key >= $3 RETURNING item_id`,
+        [userId, master.id, occurrenceDateKey]
+      );
+      await cleanupOrphanItems(
+        db,
+        deletedOverrides.rows.map((r) => r.item_id)
+      );
+
+      const nextTitle = parsed.data.title !== undefined ? parsed.data.title.trim() : master.title;
+      const nextBody =
+        parsed.data.description !== undefined
+          ? parsed.data.description?.trim() ?? ""
+          : master.body;
+
+      const itemRes = await db.query<ItemRow>(
+        `INSERT INTO items (user_id, title, body)
+         VALUES ($1, $2, $3)
+         RETURNING id, title, body, created_at, updated_at`,
+        [userId, nextTitle, nextBody]
+      );
+      const newItem = itemRes.rows[0];
+
+      const newMasterRes = await db.query<PlanMetaRow>(
+        `INSERT INTO plans (user_id, item_id, kind, priority, status, all_day, start_at, end_at, due_at, tags, recurrence, excluded_dates, series_id, original_date_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, '{}', NULL, NULL)
+         RETURNING ${PLAN_META_COLS}`,
+        [
+          userId,
+          newItem.id,
+          nextKind,
+          parsed.data.priority ?? master.priority,
+          parsed.data.status ?? master.status,
+          parsed.data.allDay ?? master.all_day,
+          normalized.startAt,
+          normalized.endAt,
+          normalized.dueAt,
+          parsed.data.tags ?? master.tags ?? [],
+          serializeRecurrence(nextRecurrence),
+        ]
+      );
+      return {
+        plan: mapPlan({
+          ...newMasterRes.rows[0],
+          title: newItem.title,
+          body: newItem.body,
+          updated_at: newItem.updated_at,
+        }),
+      };
+    }
+
+    // scope === "all"
+    const masterId = current.series_id ?? current.id;
+    const master = masterId === current.id ? current : await fetchPlanById(db, masterId, userId);
+    if (!master) {
+      return reply.code(404).send({ error: "NOT_FOUND" });
+    }
+    const outcome = await applyInPlaceUpdate(master);
+    if ("error" in outcome) {
+      return reply.code(400).send({ error: "INVALID_INPUT", message: outcome.error });
+    }
+    return { plan: outcome.plan };
   });
 
   app.delete("/api/plans/:id", { preHandler: requireAuth }, async (request, reply) => {
@@ -422,20 +766,123 @@ export function registerPlanRoutes(
     if (!paramsParsed.success) {
       return reply.code(400).send({ error: "INVALID_ID" });
     }
+    const queryParsed = deletePlanQuerySchema.safeParse(request.query);
+    if (!queryParsed.success) {
+      return reply.code(400).send({ error: "INVALID_QUERY" });
+    }
+    const userId = request.authUser!.id;
+    const { scope, occurrenceDateKey } = queryParsed.data;
+
+    if (scope === "this") {
+      if (!occurrenceDateKey) {
+        return reply.code(400).send({
+          error: "INVALID_INPUT",
+          message: "occurrenceDateKey là bắt buộc khi scope là 'this'.",
+        });
+      }
+      const current = await fetchPlanById(db, paramsParsed.data.id, userId);
+      if (!current) {
+        return reply.code(404).send({ error: "NOT_FOUND" });
+      }
+      const masterId = current.series_id ?? current.id;
+      await db.query(
+        `UPDATE plans
+         SET excluded_dates = array_append(excluded_dates, $1), updated_at = now()
+         WHERE id = $2 AND user_id = $3 AND NOT ($1 = ANY(excluded_dates))`,
+        [occurrenceDateKey, masterId, userId]
+      );
+      const deletedOverrides = await db.query<{ item_id: string }>(
+        `DELETE FROM plans WHERE user_id = $1 AND series_id = $2 AND original_date_key = $3 RETURNING item_id`,
+        [userId, masterId, occurrenceDateKey]
+      );
+      await cleanupOrphanItems(
+        db,
+        deletedOverrides.rows.map((r) => r.item_id)
+      );
+      return reply.code(204).send();
+    }
+
+    if (scope === "following") {
+      if (!occurrenceDateKey) {
+        return reply.code(400).send({
+          error: "INVALID_INPUT",
+          message: "occurrenceDateKey là bắt buộc khi scope là 'following'.",
+        });
+      }
+      const current = await fetchPlanById(db, paramsParsed.data.id, userId);
+      if (!current) {
+        return reply.code(404).send({ error: "NOT_FOUND" });
+      }
+      const masterId = current.series_id ?? current.id;
+      const master = masterId === current.id ? current : await fetchPlanById(db, masterId, userId);
+      if (!master) {
+        return reply.code(404).send({ error: "NOT_FOUND" });
+      }
+      const masterStartKey = toUtcDateKey(master.kind === "task" ? master.due_at : master.start_at);
+      if (masterStartKey && occurrenceDateKey <= masterStartKey) {
+        const overrideItems = await db.query<{ item_id: string }>(
+          `SELECT item_id FROM plans WHERE user_id = $1 AND series_id = $2`,
+          [userId, master.id]
+        );
+        const deletedMaster = await db.query<{ item_id: string }>(
+          `DELETE FROM plans WHERE id = $1 AND user_id = $2 RETURNING item_id`,
+          [master.id, userId]
+        );
+        await cleanupOrphanItems(db, [
+          ...deletedMaster.rows.map((r) => r.item_id),
+          ...overrideItems.rows.map((r) => r.item_id),
+        ]);
+        return reply.code(204).send();
+      }
+
+      const prevDayKey = addDaysToDateKey(occurrenceDateKey, -1);
+      const trimmedRecurrence: RecurrenceRule | null = master.recurrence
+        ? { ...master.recurrence, endType: "on", endDate: prevDayKey }
+        : null;
+      const prunedExcluded = (master.excluded_dates ?? []).filter((d) => d < occurrenceDateKey);
+
+      await db.query(
+        `UPDATE plans SET recurrence = $1::jsonb, excluded_dates = $2, updated_at = now() WHERE id = $3 AND user_id = $4`,
+        [serializeRecurrence(trimmedRecurrence), prunedExcluded, master.id, userId]
+      );
+      const deletedOverrides = await db.query<{ item_id: string }>(
+        `DELETE FROM plans WHERE user_id = $1 AND series_id = $2 AND original_date_key >= $3 RETURNING item_id`,
+        [userId, master.id, occurrenceDateKey]
+      );
+      await cleanupOrphanItems(
+        db,
+        deletedOverrides.rows.map((r) => r.item_id)
+      );
+      return reply.code(204).send();
+    }
+
+    // scope === "all" or no scope
+    let targetId = paramsParsed.data.id;
+    let overrideItemIds: string[] = [];
+    if (scope === "all") {
+      const current = await fetchPlanById(db, paramsParsed.data.id, userId);
+      if (!current) {
+        return reply.code(404).send({ error: "NOT_FOUND" });
+      }
+      targetId = current.series_id ?? current.id;
+      const overrideItems = await db.query<{ item_id: string }>(
+        `SELECT item_id FROM plans WHERE user_id = $1 AND series_id = $2`,
+        [userId, targetId]
+      );
+      overrideItemIds = overrideItems.rows.map((r) => r.item_id);
+    }
+
     const res = await db.query<{ item_id: string }>(
       `DELETE FROM plans WHERE id = $1 AND user_id = $2 RETURNING item_id`,
-      [paramsParsed.data.id, request.authUser!.id]
+      [targetId, userId]
     );
     if (!res.rowCount) {
       return reply.code(404).send({ error: "NOT_FOUND" });
     }
-    await db.query(
-      `DELETE FROM items
-       WHERE id = $1
-         AND NOT EXISTS (SELECT 1 FROM notes WHERE item_id = $1)
-         AND NOT EXISTS (SELECT 1 FROM plans WHERE item_id = $1)`,
-      [res.rows[0].item_id]
-    );
+    await cleanupOrphanItems(db, [
+      ...res.rows.map((r) => r.item_id),
+      ...overrideItemIds,
+    ]);
     return reply.code(204).send();
   });
 }
