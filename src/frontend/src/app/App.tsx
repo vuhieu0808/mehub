@@ -296,10 +296,10 @@ export function App() {
           <div
             key={activeTab}
             className={`mx-auto ${animateTab ? "tab-enter" : ""} ${
-              activeTab === "plans" ? "max-w-6xl" : "max-w-4xl"
+              activeTab === "plans" || activeTab === "notes" ? "max-w-6xl" : "max-w-4xl"
             }`}
           >
-            {activeTab !== "plans" && (
+            {activeTab !== "plans" && activeTab !== "notes" && (
               <div className="mb-5">
                 <h1 className="text-xl font-semibold text-slate-900">{currentTab.label}</h1>
               </div>

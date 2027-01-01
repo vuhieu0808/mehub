@@ -63,3 +63,14 @@ export interface PlanGroup {
   createdAt?: string;
   updatedAt?: string;
 }
+
+export interface NoteGroup {
+  id: string;
+  name: string;
+  color: string;
+  position?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type NoteViewMode = "board" | "library";
