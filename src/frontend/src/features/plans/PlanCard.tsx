@@ -52,6 +52,30 @@ export function PlanCard({
   );
   const { value: renderedMenu, isExiting: menuExiting } = usePresenceValue(menuPos, 180);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
+
+  function cancelCloseMenu() {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }
+
+  function scheduleCloseMenu() {
+    cancelCloseMenu();
+    closeTimerRef.current = window.setTimeout(() => {
+      setMenuPos(null);
+      closeTimerRef.current = null;
+    }, 180);
+  }
 
   useEffect(() => {
     if (!menuPos) return;
@@ -75,6 +99,7 @@ export function PlanCard({
 
   function openMenu(e: React.MouseEvent<HTMLButtonElement>) {
     e.stopPropagation();
+    cancelCloseMenu();
     const rect = e.currentTarget.getBoundingClientRect();
     const menuWidth = 236;
     const estHeight = 250;
@@ -192,6 +217,8 @@ export function PlanCard({
             <button
               type="button"
               onClick={openMenu}
+              onMouseEnter={openMenu}
+              onMouseLeave={scheduleCloseMenu}
               aria-label={`Tùy chọn cho ${plan.title}`}
               className="flex h-7 w-7 items-center justify-center rounded-full text-slate-600 transition-all duration-150 hover:scale-110 hover:shadow-sm"
             >
@@ -206,6 +233,8 @@ export function PlanCard({
           <div
             ref={menuRef}
             style={{ top: renderedMenu.top, left: renderedMenu.left }}
+            onMouseEnter={cancelCloseMenu}
+            onMouseLeave={scheduleCloseMenu}
             className={`glass-popover fixed z-50 w-[236px] rounded-2xl p-1.5 ${
               menuExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
             }`}

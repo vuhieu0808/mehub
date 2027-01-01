@@ -134,6 +134,30 @@ export function PlansSidebar({
   const { value: renderedColor, isExiting: colorExiting } = usePresenceValue(colorPopover, 180);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const colorRef = useRef<HTMLDivElement | null>(null);
+  const menuCloseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (menuCloseTimerRef.current !== null) {
+        window.clearTimeout(menuCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  function cancelCloseMenu() {
+    if (menuCloseTimerRef.current !== null) {
+      window.clearTimeout(menuCloseTimerRef.current);
+      menuCloseTimerRef.current = null;
+    }
+  }
+
+  function scheduleCloseMenu() {
+    cancelCloseMenu();
+    menuCloseTimerRef.current = window.setTimeout(() => {
+      setMenu(null);
+      menuCloseTimerRef.current = null;
+    }, 180);
+  }
 
   useEffect(() => {
     if (!menu && !colorPopover) return;
@@ -286,6 +310,7 @@ export function PlansSidebar({
     mode: "backlog" | "reminder"
   ) {
     e.stopPropagation();
+    cancelCloseMenu();
     const rect = e.currentTarget.getBoundingClientRect();
     const menuWidth = 236;
     const estHeight = 250;
@@ -444,6 +469,8 @@ export function PlansSidebar({
                       <button
                         type="button"
                         onClick={(e) => openActionMenu(e, plan, "reminder")}
+                        onMouseEnter={(e) => openActionMenu(e, plan, "reminder")}
+                        onMouseLeave={scheduleCloseMenu}
                         aria-label="Tùy chọn di chuyển"
                         className="rounded-full p-1 text-slate-600 transition hover:bg-white/70 hover:text-slate-900"
                       >
@@ -685,6 +712,8 @@ export function PlansSidebar({
                               <button
                                 type="button"
                                 onClick={(e) => openActionMenu(e, plan, "backlog")}
+                                onMouseEnter={(e) => openActionMenu(e, plan, "backlog")}
+                                onMouseLeave={scheduleCloseMenu}
                                 aria-label="Lên lịch hoặc tùy chọn"
                                 className="shrink-0 rounded-full p-1 text-slate-600 transition hover:bg-white/75 hover:text-slate-900"
                               >
@@ -790,6 +819,8 @@ export function PlansSidebar({
         <div
           ref={menuRef}
           style={{ top: renderedMenu.top, left: renderedMenu.left }}
+          onMouseEnter={cancelCloseMenu}
+          onMouseLeave={scheduleCloseMenu}
           className={`glass-popover fixed z-50 w-[236px] rounded-2xl p-1.5 ${
             menuExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
           }`}
