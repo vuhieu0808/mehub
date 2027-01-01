@@ -42,6 +42,8 @@ export function NoteEditorPane({
     }
   }, []);
 
+  const noteTagsKey = note ? note.tags.join("\u0000") : "";
+
   useEffect(() => {
     clearTimer();
     setConfirmDelete(false);
@@ -61,7 +63,19 @@ export function NoteEditorPane({
     setGroupName(matched);
     setExtraTagsInput((matched ? note.tags.slice(1) : note.tags).join(", "));
     setIsPinned(note.isPinned);
-  }, [note, groups, clearTimer]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note?.id, clearTimer]);
+
+  // Keep group, extra tags, and pin status in sync with external updates
+  // (e.g. dragging the currently open note to another group or renaming its group)
+  useEffect(() => {
+    if (!note || activeNoteIdRef.current !== note.id) return;
+    const first = note.tags[0];
+    const matched = first && groups.some((g) => g.name === first) ? first : "";
+    setGroupName(matched);
+    setExtraTagsInput((matched ? note.tags.slice(1) : note.tags).join(", "));
+    setIsPinned(note.isPinned);
+  }, [noteTagsKey, note?.isPinned, groups]);
 
   useEffect(() => () => clearTimer(), [clearTimer]);
 
