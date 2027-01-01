@@ -533,6 +533,19 @@ export function PlansTimeGrid({
                       return (
                         <div
                           key={`ad-bg-${day.key}`}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => {
+                            onSelectDate(day.key);
+                            onQuickAdd(day.key);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              onSelectDate(day.key);
+                              onQuickAdd(day.key);
+                            }
+                          }}
                           onDragOver={(e) => handleAllDayDragOver(e, day.key)}
                           onDragLeave={(e) => {
                             if (!e.currentTarget.contains(e.relatedTarget as Node | null) && allDayDropKey === day.key) {
@@ -540,7 +553,9 @@ export function PlansTimeGrid({
                             }
                           }}
                           onDrop={(e) => handleAllDayDrop(e, day.key)}
-                          className={`transition-colors duration-150 ${
+                          aria-label={`Thêm kế hoạch ngày ${day.date.getDate()}/${day.date.getMonth() + 1}`}
+                          title={`Thêm kế hoạch ngày ${day.date.getDate()}/${day.date.getMonth() + 1}`}
+                          className={`cursor-pointer transition-colors duration-150 hover:bg-white/45 ${
                             scope === "week" ? "border-l border-slate-900/8" : ""
                           } ${isDropOver ? "bg-sky-500/18 ring-2 ring-inset ring-sky-500/70" : ""}`}
                         />
@@ -557,7 +572,7 @@ export function PlansTimeGrid({
                           : `${collapsedAllDayHeight}px`
                         : undefined,
                     }}
-                    className="overflow-hidden transition-[max-height] duration-300 ease-out"
+                    className="pointer-events-none overflow-hidden transition-[max-height] duration-300 ease-out"
                   >
                     <div
                       style={{
@@ -585,13 +600,16 @@ export function PlansTimeGrid({
                             draggable
                             onDragStart={(e) => handlePlanDragStart(e, p)}
                             onDragEnd={handlePlanDragEnd}
-                            onClick={() => onEdit(p)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEdit(p);
+                            }}
                             title={p.title}
                             style={{
                               gridColumn: `${seg.startCol + 1} / ${seg.endCol + 2}`,
                               gridRow: seg.lane + 1,
                             }}
-                            className={`mx-1 flex h-[22px] min-w-0 cursor-grab items-center gap-1 px-2 text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm active:cursor-grabbing ${
+                            className={`pointer-events-auto mx-1 flex h-[22px] min-w-0 cursor-grab items-center gap-1 px-2 text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm active:cursor-grabbing ${
                               draggingPlan?.id === p.id ? "opacity-45" : ""
                             } ${cornerClass} ${barClass}`}
                           >
@@ -614,8 +632,8 @@ export function PlansTimeGrid({
                         gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
                         maxHeight: allDayExpanded ? "0px" : "24px",
                       }}
-                      className={`relative grid overflow-hidden transition-all duration-200 ease-out ${
-                        allDayExpanded ? "mt-0 opacity-0 pointer-events-none" : "mt-1 opacity-100"
+                      className={`pointer-events-none relative grid overflow-hidden transition-all duration-200 ease-out ${
+                        allDayExpanded ? "mt-0 opacity-0" : "mt-1 opacity-100"
                       }`}
                     >
                       {days.map((day, colIdx) => {
@@ -625,8 +643,11 @@ export function PlansTimeGrid({
                             {count > 0 && (
                               <button
                                 type="button"
-                                onClick={() => setAllDayExpanded(true)}
-                                className="flex h-[22px] w-full items-center rounded-md px-2 text-left text-[10px] font-semibold leading-none text-slate-600 transition-colors duration-150 hover:bg-slate-900/10 hover:text-slate-950"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setAllDayExpanded(true);
+                                }}
+                                className="pointer-events-auto flex h-[22px] w-full items-center rounded-md px-2 text-left text-[10px] font-semibold leading-none text-slate-600 transition-colors duration-150 hover:bg-slate-900/10 hover:text-slate-950"
                               >
                                 +{count} mục khác
                               </button>
