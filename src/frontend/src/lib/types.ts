@@ -17,6 +17,7 @@ export interface FileItem {
 
 export interface NoteItem {
   id: string;
+  itemId?: string;
   title: string;
   content: string;
   tags: string[];
@@ -41,6 +42,7 @@ export type PlanStatus = "todo" | "in_progress" | "done";
 
 export interface PlanItem {
   id: string;
+  itemId?: string;
   kind: PlanKind;
   title: string;
   description: string | null;
@@ -51,6 +53,7 @@ export interface PlanItem {
   endAt: string | null;
   dueAt: string | null;
   tags: string[];
+  noteId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -63,3 +66,14 @@ export interface PlanGroup {
   createdAt?: string;
   updatedAt?: string;
 }
+
+export interface NoteGroup {
+  id: string;
+  name: string;
+  color: string;
+  position?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type NoteViewMode = "board" | "library";

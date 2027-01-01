@@ -5,9 +5,9 @@ import {
   Link2,
   Loader2,
   LogOut,
+  NotebookPen,
   Pause,
   Play,
-  StickyNote,
   User as UserIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -43,16 +43,16 @@ const TABS: TabItem[] = [
     icon: CalendarDays,
   },
   {
+    key: "notes",
+    label: "Quick note",
+    description: "Tạo, ghim và tìm kiếm ghi chú cá nhân nhanh chóng.",
+    icon: NotebookPen,
+  },
+  {
     key: "files",
     label: "Tệp tin",
     description: "Quản lý và tải lên tệp tin được đồng bộ trên Google Drive.",
     icon: FolderOpen,
-  },
-  {
-    key: "notes",
-    label: "Ghi chú",
-    description: "Tạo, ghim và tìm kiếm ghi chú cá nhân nhanh chóng.",
-    icon: StickyNote,
   },
   {
     key: "links",
@@ -296,10 +296,10 @@ export function App() {
           <div
             key={activeTab}
             className={`mx-auto ${animateTab ? "tab-enter" : ""} ${
-              activeTab === "plans" ? "max-w-6xl" : "max-w-4xl"
+              activeTab === "plans" || activeTab === "notes" ? "max-w-6xl" : "max-w-4xl"
             }`}
           >
-            {activeTab !== "plans" && (
+            {activeTab !== "plans" && activeTab !== "notes" && (
               <div className="mb-5">
                 <h1 className="text-xl font-semibold text-slate-900">{currentTab.label}</h1>
               </div>

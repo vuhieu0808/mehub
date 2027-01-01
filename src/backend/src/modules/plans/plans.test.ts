@@ -10,12 +10,20 @@ const env = parseEnv({
   JWT_REFRESH_SECRET: "b".repeat(32),
 });
 
-interface MockPlan {
+interface MockItem {
   id: string;
   user_id: unknown;
-  kind: "task" | "event";
   title: string;
-  description: string | null;
+  body: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+interface MockPlan {
+  id: string;
+  item_id: string;
+  user_id: unknown;
+  kind: "task" | "event";
   priority: number;
   status: "todo" | "in_progress" | "done";
   all_day: boolean;
@@ -37,7 +45,10 @@ function createDb(): DbClient {
     { id: "u1", email: "a@test.local", display_name: "A", role: "member", is_active: true },
     { id: "u2", email: "b@test.local", display_name: "B", role: "member", is_active: true },
   ];
+  const items: MockItem[] = [];
   const plans: MockPlan[] = [];
+  let itemSeq = 0;
+  let planSeq = 0;
 
   return {
     async query<T>(text: string, params: unknown[] = []) {
@@ -46,81 +57,148 @@ function createDb(): DbClient {
         const found = users.filter((u) => u.id === params[0]);
         return { rows: found as T[], rowCount: found.length };
       }
+      if (sql.startsWith("insert into items")) {
+        itemSeq += 1;
+        const now = new Date();
+        const row: MockItem = {
+          id: `10000000-0000-0000-0000-${String(itemSeq).padStart(12, "0")}`,
+          user_id: params[0],
+          title: String(params[1]),
+          body: String(params[2]),
+          created_at: now,
+          updated_at: now,
+        };
+        items.push(row);
+        return { rows: [row] as T[], rowCount: 1 };
+      }
+      if (sql.includes("from items where id = $1 and user_id = $2")) {
+        const found = items.filter((i) => i.id === params[0] && i.user_id === params[1]);
+        return { rows: found as T[], rowCount: found.length };
+      }
+      if (sql.startsWith("update items set title = $1")) {
+        const item = items.find((i) => i.id === params[2] && i.user_id === params[3]);
+        if (!item) return { rows: [] as T[], rowCount: 0 };
+        item.title = String(params[0]);
+        item.body = String(params[1]);
+        item.updated_at = new Date();
+        return { rows: [item] as T[], rowCount: 1 };
+      }
+      if (sql.startsWith("delete from items where id = $1")) {
+        const itemId = String(params[0]);
+        const hasPlan = plans.some((p) => p.item_id === itemId);
+        if (hasPlan) return { rows: [] as T[], rowCount: 0 };
+        const idx = items.findIndex((i) => i.id === itemId);
+        if (idx === -1) return { rows: [] as T[], rowCount: 0 };
+        items.splice(idx, 1);
+        return { rows: [{ id: itemId }] as T[], rowCount: 1 };
+      }
       if (sql.startsWith("insert into plans")) {
-        const id = `30000000-0000-0000-0000-${String(plans.length + 1).padStart(12, "0")}`;
+        planSeq += 1;
         const now = new Date();
         const row: MockPlan = {
-          id,
+          id: `30000000-0000-0000-0000-${String(planSeq).padStart(12, "0")}`,
           user_id: params[0],
-          kind: params[1] as "task" | "event",
-          title: String(params[2]),
-          description: params[3] !== null ? String(params[3]) : null,
-          priority: Number(params[4]),
-          status: params[5] as "todo" | "in_progress" | "done",
-          all_day: Boolean(params[6]),
-          start_at: toDateOrNull(params[7]),
-          end_at: toDateOrNull(params[8]),
-          due_at: toDateOrNull(params[9]),
-          tags: (params[10] as string[]) ?? [],
+          item_id: String(params[1]),
+          kind: params[2] as "task" | "event",
+          priority: Number(params[3]),
+          status: params[4] as "todo" | "in_progress" | "done",
+          all_day: Boolean(params[5]),
+          start_at: toDateOrNull(params[6]),
+          end_at: toDateOrNull(params[7]),
+          due_at: toDateOrNull(params[8]),
+          tags: (params[9] as string[]) ?? [],
           created_at: now,
           updated_at: now,
         };
         plans.push(row);
         return { rows: [row] as T[], rowCount: 1 };
       }
-      if (sql.startsWith("select * from plans where id = $1 and user_id = $2")) {
-        const found = plans.filter((p) => p.id === params[0] && p.user_id === params[1]);
-        return { rows: found as T[], rowCount: found.length };
+      if (sql.includes("from plans p join items i on i.id = p.item_id where p.id = $1 and p.user_id = $2")) {
+        const plan = plans.find((p) => p.id === params[0] && p.user_id === params[1]);
+        if (!plan) return { rows: [] as T[], rowCount: 0 };
+        const item = items.find((i) => i.id === plan.item_id);
+        if (!item) return { rows: [] as T[], rowCount: 0 };
+        return {
+          rows: [
+            {
+              ...plan,
+              title: item.title,
+              body: item.body,
+              updated_at: item.updated_at,
+            },
+          ] as T[],
+          rowCount: 1,
+        };
       }
-      if (sql.startsWith("select * from plans where user_id = $1")) {
-        let rows = plans.filter((p) => p.user_id === params[0]);
+      if (sql.includes("from plans p join items i on i.id = p.item_id where p.user_id = $1")) {
+        let rows = plans
+          .filter((p) => p.user_id === params[0])
+          .map((p) => {
+            const item = items.find((i) => i.id === p.item_id)!;
+            return {
+              ...p,
+              title: item.title,
+              body: item.body,
+              updated_at: item.updated_at,
+            };
+          });
 
-        const kindMatch = sql.match(/kind = \$(\d+)/);
+        const kindMatch = sql.match(/p\.kind = \$(\d+)/);
         if (kindMatch) {
           const kind = String(params[Number(kindMatch[1]) - 1]);
           rows = rows.filter((p) => p.kind === kind);
         }
 
-        const priorityMatch = sql.match(/priority = any\(\$(\d+)::smallint\[\]\)/);
+        const priorityMatch = sql.match(/p\.priority = any\(\$(\d+)::smallint\[\]\)/);
         if (priorityMatch) {
           const list = params[Number(priorityMatch[1]) - 1] as number[];
           rows = rows.filter((p) => list.includes(p.priority));
         }
 
-        if (sql.includes("status in ('todo', 'in_progress')")) {
+        if (sql.includes("p.status in ('todo', 'in_progress')")) {
           rows = rows.filter((p) => p.status === "todo" || p.status === "in_progress");
         } else {
-          const statusMatch = sql.match(/status = \$(\d+)/);
+          const statusMatch = sql.match(/p\.status = \$(\d+)/);
           if (statusMatch) {
             const status = String(params[Number(statusMatch[1]) - 1]);
             rows = rows.filter((p) => p.status === status);
           }
         }
 
-        const tagMatch = sql.match(/\$(\d+) = any\(tags\)/);
+        const tagMatch = sql.match(/\$(\d+) = any\(p\.tags\)/);
         if (tagMatch) {
           const tag = String(params[Number(tagMatch[1]) - 1]);
           rows = rows.filter((p) => p.tags.includes(tag));
         }
 
-        const qMatch = sql.match(/title ilike \$(\d+)/);
+        const itemMatch = sql.match(/p\.item_id = \$(\d+)/);
+        if (itemMatch) {
+          const itemId = String(params[Number(itemMatch[1]) - 1]);
+          rows = rows.filter((p) => p.item_id === itemId);
+        }
+
+        const qMatch = sql.match(/i\.title ilike \$(\d+)/);
         if (qMatch) {
           const pattern = String(params[Number(qMatch[1]) - 1]).slice(1, -1).toLowerCase();
           rows = rows.filter(
             (p) =>
               p.title.toLowerCase().includes(pattern) ||
-              (p.description ?? "").toLowerCase().includes(pattern)
+              p.body.toLowerCase().includes(pattern)
           );
         }
 
         const bothRangeMatch = sql.match(
-          /kind = 'event' and start_at <= \$(\d+) and coalesce\(end_at, start_at\) >= \$(\d+)/
+          /p\.kind = 'event' and p\.start_at <= \$(\d+) and coalesce\(p\.end_at, p\.start_at\) >= \$(\d+)/
         );
         const fromOnlyMatch =
-          !bothRangeMatch && sql.match(/kind = 'event' and coalesce\(end_at, start_at\) >= \$(\d+)/);
-        const toOnlyMatch = !bothRangeMatch && sql.match(/kind = 'event' and start_at <= \$(\d+)/);
-        const includeOverdue = sql.includes("status <> 'done' and due_at is not null and due_at <");
-        const includeUnscheduled = sql.includes("kind = 'task' and due_at is null");
+          !bothRangeMatch &&
+          sql.match(/p\.kind = 'event' and coalesce\(p\.end_at, p\.start_at\) >= \$(\d+)/);
+        const toOnlyMatch =
+          !bothRangeMatch && sql.match(/p\.kind = 'event' and p\.start_at <= \$(\d+)/);
+        const includeOverdue = sql.includes(
+          "p.status <> 'done' and p.due_at is not null and p.due_at <"
+        );
+        const includeUnscheduled = sql.includes("p.kind = 'task' and p.due_at is null");
 
         if (bothRangeMatch) {
           const toMs = Date.parse(String(params[Number(bothRangeMatch[1]) - 1]));
@@ -177,7 +255,7 @@ function createDb(): DbClient {
             }
             return false;
           });
-        } else if (sql.includes("(kind = 'event' or due_at is not null)")) {
+        } else if (sql.includes("(p.kind = 'event' or p.due_at is not null)")) {
           rows = rows.filter((p) => p.kind === "event" || p.due_at !== null);
         }
 
@@ -195,26 +273,24 @@ function createDb(): DbClient {
         return { rows: rows as T[], rowCount: rows.length };
       }
       if (sql.startsWith("update plans set")) {
-        const plan = plans.find((p) => p.id === params[10] && p.user_id === params[11]);
+        const plan = plans.find((p) => p.id === params[8] && p.user_id === params[9]);
         if (!plan) return { rows: [] as T[], rowCount: 0 };
         plan.kind = params[0] as "task" | "event";
-        plan.title = String(params[1]);
-        plan.description = params[2] !== null ? String(params[2]) : null;
-        plan.priority = Number(params[3]);
-        plan.status = params[4] as "todo" | "in_progress" | "done";
-        plan.all_day = Boolean(params[5]);
-        plan.start_at = toDateOrNull(params[6]);
-        plan.end_at = toDateOrNull(params[7]);
-        plan.due_at = toDateOrNull(params[8]);
-        plan.tags = (params[9] as string[]) ?? [];
+        plan.priority = Number(params[1]);
+        plan.status = params[2] as "todo" | "in_progress" | "done";
+        plan.all_day = Boolean(params[3]);
+        plan.start_at = toDateOrNull(params[4]);
+        plan.end_at = toDateOrNull(params[5]);
+        plan.due_at = toDateOrNull(params[6]);
+        plan.tags = (params[7] as string[]) ?? [];
         plan.updated_at = new Date();
         return { rows: [plan] as T[], rowCount: 1 };
       }
       if (sql.startsWith("delete from plans where id = $1 and user_id = $2")) {
         const idx = plans.findIndex((p) => p.id === params[0] && p.user_id === params[1]);
         if (idx === -1) return { rows: [] as T[], rowCount: 0 };
-        plans.splice(idx, 1);
-        return { rows: [{ id: params[0] }] as T[], rowCount: 1 };
+        const [removed] = plans.splice(idx, 1);
+        return { rows: [{ item_id: removed.item_id }] as T[], rowCount: 1 };
       }
       throw new Error(`Unhandled query: ${sql}`);
     },
