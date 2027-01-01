@@ -148,7 +148,9 @@ export function PlanCard({
             className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-150 hover:scale-110 hover:shadow-sm ${
               isDone
                 ? "border-emerald-700 bg-emerald-700 text-white"
-                : `${meta.ringClass} bg-white/55`
+                : overdue
+                  ? "border-rose-500 bg-white/55 text-rose-600"
+                  : `${meta.ringClass} bg-white/55`
             }`}
           >
             {isDone && <Check className="h-3 w-3 stroke-[3]" />}
@@ -172,7 +174,11 @@ export function PlanCard({
               {plan.title}
             </h3>
             <span
-              className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${meta.badgeClass}`}
+              className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+                overdue
+                  ? "border-rose-500/30 bg-rose-500/15 text-rose-700"
+                  : meta.badgeClass
+              }`}
             >
               {meta.code}
             </span>
