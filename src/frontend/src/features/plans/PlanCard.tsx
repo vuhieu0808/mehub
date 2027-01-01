@@ -92,8 +92,8 @@ export function PlanCard({
     <>
       <article
         onClick={() => onEdit(plan)}
-        className={`group flex cursor-pointer items-start gap-3 rounded-2xl border border-white/75 bg-white/70 px-3.5 py-3 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] transition-colors duration-150 hover:bg-white/90 ${meta.borderClass} ${
-          isDone ? "opacity-55" : ""
+        className={`group flex cursor-pointer items-start gap-3 rounded-2xl border border-white/75 bg-white/70 px-3.5 py-3 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] transition-all duration-150 hover:-translate-y-0.5 hover:border-sky-400/45 hover:bg-white/95 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] ${meta.borderClass} ${
+          isDone ? "opacity-55 hover:opacity-80" : ""
         }`}
       >
         {plan.kind === "task" ? (
@@ -104,10 +104,10 @@ export function PlanCard({
               onToggleDone(plan);
             }}
             aria-label={isDone ? `Đánh dấu chưa xong: ${plan.title}` : `Đánh dấu hoàn thành: ${plan.title}`}
-            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition ${
+            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-150 hover:scale-110 hover:shadow-sm ${
               isDone
                 ? "border-emerald-700 bg-emerald-700 text-white"
-                : `${meta.ringClass} bg-white/55 hover:bg-white/85`
+                : `${meta.ringClass} bg-white/55 hover:bg-white`
             }`}
           >
             {isDone && <Check className="h-3 w-3 stroke-[3]" />}
@@ -124,8 +124,8 @@ export function PlanCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <h3
-              className={`text-sm font-semibold ${
-                isDone ? "line-through text-slate-600" : "text-slate-900"
+              className={`text-sm font-semibold transition-colors duration-150 ${
+                isDone ? "line-through text-slate-600" : "text-slate-900 group-hover:text-sky-900"
               }`}
             >
               {plan.title}
@@ -181,7 +181,7 @@ export function PlanCard({
                   onToggleStar(plan);
                 }}
                 aria-label={isStarred ? `Bỏ quan trọng: ${plan.title}` : `Đánh dấu quan trọng: ${plan.title}`}
-                className="flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-white/75 hover:text-amber-500"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition-all duration-150 hover:scale-110 hover:bg-amber-500/15 hover:text-amber-500 hover:shadow-sm"
               >
                 <Star
                   className={`h-4 w-4 ${isStarred ? "fill-amber-400 text-amber-500" : ""}`}
@@ -192,7 +192,7 @@ export function PlanCard({
               type="button"
               onClick={openMenu}
               aria-label={`Tùy chọn cho ${plan.title}`}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-slate-600 transition hover:bg-white/75 hover:text-slate-900"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-slate-600 transition-all duration-150 hover:scale-110 hover:bg-slate-900/10 hover:text-slate-950 hover:shadow-sm"
             >
               <ArrowRight className="h-4 w-4" />
             </button>
@@ -248,7 +248,7 @@ export function PlanCard({
                       onMoveToDate(plan, todayKey);
                       setMenuPos(null);
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8"
                   >
                     <ArrowRight className="h-4 w-4 text-slate-600" />
                     <span>Chuyển sang hôm nay</span>
@@ -260,7 +260,7 @@ export function PlanCard({
                       onMoveToDate(plan, tomorrowKey);
                       setMenuPos(null);
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8"
                   >
                     <History className="h-4 w-4 text-slate-600" />
                     <span>Chuyển sang ngày mai</span>
@@ -271,7 +271,7 @@ export function PlanCard({
                     onClick={() =>
                       setMenuPos((prev) => (prev ? { ...prev, pickingDate: true } : null))
                     }
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8"
                   >
                     <Calendar className="h-4 w-4 text-slate-600" />
                     <span>Chuyển sang ngày khác</span>
@@ -284,7 +284,7 @@ export function PlanCard({
                         onMoveToDate(plan, null);
                         setMenuPos(null);
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8"
                     >
                       <Undo2 className="h-4 w-4 text-slate-600" />
                       <span>Chuyển về kho công việc</span>
@@ -301,7 +301,7 @@ export function PlanCard({
                   onDelete(plan);
                   setMenuPos(null);
                 }}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left font-semibold text-rose-600 transition hover:bg-rose-500/12"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left font-semibold text-rose-600 transition-all duration-150 hover:translate-x-0.5 hover:bg-rose-500/15"
               >
                 <Trash2 className="h-4 w-4" />
                 <span>Xoá lời nhắc</span>
