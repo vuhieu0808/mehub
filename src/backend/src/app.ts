@@ -6,6 +6,7 @@ import { createAuthGuards } from "./modules/auth/plugin.js";
 import { registerAuthRoutes } from "./modules/auth/routes.js";
 import { registerUserAdminRoutes } from "./modules/users/routes.js";
 import { registerNoteRoutes } from "./modules/notes/routes.js";
+import { registerNoteGroupRoutes } from "./modules/notes/group-routes.js";
 import { registerLinkRoutes } from "./modules/links/routes.js";
 import { registerPlanRoutes } from "./modules/plans/routes.js";
 import { registerPlanGroupRoutes } from "./modules/plans/group-routes.js";
@@ -33,6 +34,7 @@ export async function buildApp({ db, env, drive }: AppDeps): Promise<FastifyInst
   registerAuthRoutes(app, db, env, requireAuth);
   registerUserAdminRoutes(app, db, requireAdmin);
   registerNoteRoutes(app, db, requireAuth);
+  registerNoteGroupRoutes(app, db, requireAuth);
   registerLinkRoutes(app, db, requireAuth);
   registerPlanRoutes(app, db, requireAuth);
   registerPlanGroupRoutes(app, db, requireAuth);
