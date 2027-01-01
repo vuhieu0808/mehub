@@ -20,7 +20,6 @@ import type {
 import { CustomRecurrenceModal } from "./CustomRecurrenceModal";
 import {
   endOfLocalDay,
-  formatTimezoneLabel,
   fromLocalDateKey,
   toLocalDateKey,
 } from "./dateUtils";
@@ -269,7 +268,6 @@ export function PlanModal({
 
   const safeDateKey = dateKey || todayKey;
   const presets = useMemo(() => getRecurrencePresets(safeDateKey), [safeDateKey]);
-  const timezoneLabel = useMemo(() => formatTimezoneLabel(), []);
   const matchedPreset = useMemo(
     () => presets.some((p) => isSameRecurrenceRule(p.rule, recurrence)),
     [presets, recurrence],
@@ -709,7 +707,7 @@ export function PlanModal({
                   </div>
                 )}
 
-                {/* Row 2: Cả ngày + Recurrence dropdown + Timezone */}
+                {/* Row 2: Cả ngày + Recurrence dropdown */}
                 <div className="flex flex-wrap items-center gap-3 pt-0.5">
                   <label
                     className={`inline-flex items-center gap-2 text-xs font-medium text-slate-700 select-none ${
@@ -795,11 +793,6 @@ export function PlanModal({
                     </AnimatedPanel>
                   </div>
 
-                  {kind === "event" && (
-                    <span className="text-[11px] font-medium text-slate-500">
-                      {timezoneLabel}
-                    </span>
-                  )}
                 </div>
               </div>
 
