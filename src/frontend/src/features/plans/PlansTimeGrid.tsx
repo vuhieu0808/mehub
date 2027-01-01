@@ -664,14 +664,20 @@ export function PlansTimeGrid({
         )}
       </div>
 
-      {/* Scroll viewport with scrollbar outside the right edge of the card (lightweight translucent fill avoids heavy blur repaint while scrolling) */}
-      <div className="plans-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-        <div className="overflow-hidden rounded-[22px] border border-white/65 bg-white/72 shadow-[0_12px_36px_-16px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.75)]">
-          <div
-            ref={scrollRef}
-            className={scope === "week" ? "overflow-x-auto" : ""}
-          >
-            <div className={scope === "week" ? "min-w-[680px]" : "w-full"}>
+      {/* Fixed blurred glass backdrop behind transparent scroll viewport: real blur(28px) + silky scrolling + scrollbar outside card */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          aria-hidden="true"
+          className="glass-surface pointer-events-none absolute inset-y-0 left-0 right-0 rounded-[22px] md:right-[18px]"
+        />
+
+        <div className="plans-scroll relative z-[1] min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+          <div className="overflow-hidden rounded-[22px]">
+            <div
+              ref={scrollRef}
+              className={scope === "week" ? "overflow-x-auto" : ""}
+            >
+              <div className={scope === "week" ? "min-w-[680px]" : "w-full"}>
 
           {/* 24-hour time grid body */}
           <div className={`grid ${gridTemplateCols}`} style={{ height: TOTAL_HEIGHT }}>
@@ -822,6 +828,7 @@ export function PlansTimeGrid({
               );
             })}
           </div>
+        </div>
         </div>
         </div>
       </div>
