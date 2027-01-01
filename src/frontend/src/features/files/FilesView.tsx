@@ -7,7 +7,6 @@ import {
   type DragEvent,
 } from "react";
 import {
-  ChevronRight,
   Download,
   Filter,
   Folder,
@@ -15,7 +14,6 @@ import {
   FolderOpen,
   FolderPlus,
   FolderUp,
-  Home,
   Loader2,
   Pencil,
   Search,
@@ -34,6 +32,7 @@ import type {
   FolderTreeNode,
 } from "../../lib/types";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
+import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { FileEditModal, type FileEditFormData } from "./FileEditModal";
 import { FileFilterSelect } from "./FileFilterSelect";
 import { FolderModal, type FolderFormData } from "./FolderModal";
@@ -941,69 +940,15 @@ export function FilesView() {
           </button>
         </div>
       ) : (
-        <nav
-          aria-label="Đường dẫn thư mục"
-          className="glass-surface flex flex-wrap items-center gap-1 rounded-[20px] px-3.5 py-2 text-sm"
-        >
-          <button
-            type="button"
-            onClick={() => handleNavigateFolder(null)}
-            onDragOver={(e) => {
-              if (!canDropOnFolder(draggedItem, null)) return;
-              e.preventDefault();
-              e.dataTransfer.dropEffect = "move";
-              setDropTargetKey("crumb-root");
-            }}
-            onDragLeave={() => {
-              if (dropTargetKey === "crumb-root") setDropTargetKey(null);
-            }}
-            onDrop={(e) => void handleDropOnTarget(e, null)}
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-all duration-150 ${
-              dropTargetKey === "crumb-root"
-                ? "bg-sky-500/15 font-semibold text-sky-800 ring-2 ring-sky-500/50"
-                : currentFolderId === null
-                  ? "font-semibold text-sky-700"
-                  : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
-            }`}
-          >
-            <Home className="h-3.5 w-3.5 shrink-0" />
-            <span>Tệp tin</span>
-          </button>
-
-          {breadcrumbs.map((crumb, index) => {
-            const isLast = index === breadcrumbs.length - 1;
-            const targetKey = `crumb-${crumb.id}`;
-            const isDropActive = dropTargetKey === targetKey;
-            return (
-              <span key={crumb.id} className="inline-flex items-center gap-1">
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                <button
-                  type="button"
-                  onClick={() => handleNavigateFolder(crumb.id)}
-                  onDragOver={(e) => {
-                    if (!canDropOnFolder(draggedItem, crumb.id)) return;
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = "move";
-                    setDropTargetKey(targetKey);
-                  }}
-                  onDragLeave={() => {
-                    if (dropTargetKey === targetKey) setDropTargetKey(null);
-                  }}
-                  onDrop={(e) => void handleDropOnTarget(e, crumb.id)}
-                  className={`max-w-[200px] truncate rounded-full px-2.5 py-1 transition-all duration-150 ${
-                    isDropActive
-                      ? "bg-sky-500/15 font-semibold text-sky-800 ring-2 ring-sky-500/50"
-                      : isLast
-                        ? "font-semibold text-sky-700"
-                        : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
-                  }`}
-                >
-                  {crumb.name}
-                </button>
-              </span>
-            );
-          })}
-        </nav>
+        <FileBreadcrumbs
+          breadcrumbs={breadcrumbs}
+          currentFolderId={currentFolderId}
+          dropTargetKey={dropTargetKey}
+          canDropOn={(targetId) => canDropOnFolder(draggedItem, targetId)}
+          onNavigate={handleNavigateFolder}
+          onDragTargetChange={setDropTargetKey}
+          onDropOn={(e, targetId) => void handleDropOnTarget(e, targetId)}
+        />
       )}
 
       {/* Upload progress & summary */}
