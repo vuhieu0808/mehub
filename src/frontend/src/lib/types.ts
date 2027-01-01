@@ -40,6 +40,21 @@ export type PlanKind = "task" | "event";
 export type PlanPriority = 1 | 2 | 3 | 4;
 export type PlanStatus = "todo" | "in_progress" | "done";
 
+export type RecurrenceFreq = "daily" | "weekly" | "monthly" | "yearly";
+export type RecurrenceMonthlyMode = "dayOfMonth" | "nthWeekday";
+export type RecurrenceEndType = "never" | "on" | "after";
+export type RecurrenceScope = "this" | "following" | "all";
+
+export interface RecurrenceRule {
+  freq: RecurrenceFreq;
+  interval: number;
+  byWeekdays?: number[];
+  monthlyMode?: RecurrenceMonthlyMode;
+  endType: RecurrenceEndType;
+  endDate?: string;
+  endCount?: number;
+}
+
 export interface PlanItem {
   id: string;
   itemId?: string;
@@ -54,6 +69,13 @@ export interface PlanItem {
   dueAt: string | null;
   tags: string[];
   noteId?: string | null;
+  recurrence?: RecurrenceRule | null;
+  excludedDates?: string[];
+  seriesId?: string | null;
+  originalDateKey?: string | null;
+  isRecurringInstance?: boolean;
+  masterId?: string;
+  occurrenceDateKey?: string;
   createdAt: string;
   updatedAt: string;
 }

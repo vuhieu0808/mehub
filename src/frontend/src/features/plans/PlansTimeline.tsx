@@ -1,7 +1,8 @@
-import { useMemo, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { AlertCircle, Plus } from "lucide-react";
 import type { PlanItem } from "../../lib/types";
 import {
+  addDays,
   comparePlans,
   getEventDaySpanInfo,
   isPlanOverdue,
@@ -9,12 +10,14 @@ import {
   toLocalDateKey,
 } from "./dateUtils";
 import { PlanCard } from "./PlanCard";
+import { expandPlansForRange } from "./recurrence";
 
 interface PlansTimelineProps {
   year: number;
   monthIndex: number;
   plans: PlanItem[];
   focusBucket: "all" | "overdue" | "today" | "high" | "upcoming" | "done";
+  scrollToTodayToken?: number;
   onToggleDone: (plan: PlanItem) => void;
   onToggleStar: (plan: PlanItem) => void;
   onMoveToDate: (plan: PlanItem, dateKey: string | null) => void;
@@ -41,6 +44,7 @@ export function PlansTimeline({
   monthIndex,
   plans,
   focusBucket,
+  scrollToTodayToken = 0,
   onToggleDone,
   onToggleStar,
   onMoveToDate,
@@ -50,6 +54,31 @@ export function PlansTimeline({
 }: PlansTimelineProps) {
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+  const todayRowRef = useRef<HTMLDivElement | null>(null);
+  const todayKeyRef = toLocalDateKey(new Date());
+  const hasAutoScrolledRef = useRef(false);
+
+  // Scroll straight to "Hôm nay" on initial visit / switching into Timeline
+  useEffect(() => {
+    if (hasAutoScrolledRef.current) return;
+    if (focusBucket !== "all") return;
+    const el = todayRowRef.current;
+    if (!el) return;
+    hasAutoScrolledRef.current = true;
+    const raf = window.requestAnimationFrame(() => {
+      el.scrollIntoView({ block: "start", behavior: "auto" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [focusBucket, plans.length]);
+
+  // Smooth scroll to "Hôm nay" whenever user clicks the "Hôm nay" button
+  useEffect(() => {
+    if (scrollToTodayToken === 0) return;
+    const raf = window.requestAnimationFrame(() => {
+      todayRowRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [scrollToTodayToken]);
 
   function handleCardDragStart(
     e: DragEvent<HTMLElement>,
@@ -93,18 +122,28 @@ export function PlansTimeline({
       onMoveToDate(plan, rowKey);
     }
   }
+  const expandedPlans = useMemo(() => {
+    const today = new Date();
+    const monthStart = toLocalDateKey(new Date(year, monthIndex, 1));
+    const monthEnd = toLocalDateKey(new Date(year, monthIndex + 1, 0));
+    const recentStart = toLocalDateKey(addDays(today, -7));
+    const recentEnd = toLocalDateKey(addDays(today, 30));
+    const rangeStart = monthStart < recentStart ? monthStart : recentStart;
+    const rangeEnd = monthEnd > recentEnd ? monthEnd : recentEnd;
+    return expandPlansForRange(plans, rangeStart, rangeEnd);
+  }, [plans, year, monthIndex]);
+
   const { overdueItems, dayRows } = useMemo(() => {
     const now = new Date();
     const todayKey = toLocalDateKey(now);
     const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
     const tomorrowKey = toLocalDateKey(tomorrow);
 
-    const overdue = plans.filter((p) => isPlanOverdue(p, now)).sort(comparePlans);
+    const overdue = expandedPlans.filter((p) => isPlanOverdue(p, now)).sort(comparePlans);
 
-    // If a specific sidebar filter is active (other than "all"), show only matching days or a focused list
+    // Render the full month (day 1 .. end of month) so past days and completed items stay visible above "Hôm Nay"
     const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-    const isCurrentMonth = now.getFullYear() === year && now.getMonth() === monthIndex;
-    const startDay = isCurrentMonth ? now.getDate() : 1;
+    const startDay = 1;
 
     const rows: Array<{
       key: string;
@@ -117,7 +156,7 @@ export function PlansTimeline({
     for (let d = startDay; d <= daysInMonth; d++) {
       const date = new Date(year, monthIndex, d);
       const key = toLocalDateKey(date);
-      const items = plans
+      const items = expandedPlans
         .filter((p) => planOccursOnDateKey(p, key))
         .filter((p) => !(focusBucket === "all" && isPlanOverdue(p, now)))
         .sort(comparePlans);
@@ -132,7 +171,7 @@ export function PlansTimeline({
     }
 
     return { overdueItems: overdue, dayRows: rows };
-  }, [year, monthIndex, plans, focusBucket]);
+  }, [year, monthIndex, expandedPlans, focusBucket]);
 
   // Focused flat view for sidebar quick buckets (overdue / high / done / upcoming)
   if (focusBucket !== "all" && focusBucket !== "today") {
@@ -146,7 +185,7 @@ export function PlansTimeline({
       <div className="glass-surface overflow-hidden rounded-[24px]">
         <div className="flex items-center justify-between border-b border-slate-900/10 px-5 py-3.5">
           <h3 className="text-sm font-semibold text-slate-900">
-            {headingMap[focusBucket]} · {plans.length}
+            {headingMap[focusBucket]} · {expandedPlans.length}
           </h3>
           <button
             type="button"
@@ -158,11 +197,11 @@ export function PlansTimeline({
           </button>
         </div>
         <div className="p-4 sm:p-5">
-          {plans.length === 0 ? (
+          {expandedPlans.length === 0 ? (
             <p className="py-6 text-center text-sm text-slate-500">Không có lời nhắc</p>
           ) : (
             <div className="space-y-2.5">
-              {plans.map((plan) => (
+              {expandedPlans.map((plan) => (
                 <PlanCard
                   key={plan.id}
                   plan={plan}
@@ -219,9 +258,11 @@ export function PlansTimeline({
           const isDropTarget = Boolean(
             dragState && dragOverKey === row.key && dragState.sourceKey !== row.key
           );
+          const isTodayRow = row.key === todayKeyRef;
           return (
             <div
               key={row.key}
+              ref={isTodayRow ? todayRowRef : undefined}
               onDragOver={(e) => handleRowDragOver(e, row.key)}
               onDragLeave={(e) => handleRowDragLeave(e, row.key)}
               onDrop={(e) => handleRowDrop(e, row.key)}

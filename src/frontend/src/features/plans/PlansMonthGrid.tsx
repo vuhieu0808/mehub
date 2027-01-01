@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, Check, Plus, X } from "lucide-react";
+import { CalendarDays, Check, Plus, Repeat, X } from "lucide-react";
 import { usePresenceValue } from "../../components/Motion";
 import type { PlanItem } from "../../lib/types";
 import {
@@ -13,6 +13,7 @@ import {
 } from "./dateUtils";
 import { PlanCard } from "./PlanCard";
 import { PRIORITY_META } from "./priority";
+import { expandPlansForRange, isRecurringPlan } from "./recurrence";
 
 const WEEKDAYS_LONG = [
   "Thứ Hai",
@@ -149,14 +150,21 @@ export function PlansMonthGrid({
     return () => window.removeEventListener("keydown", onEsc);
   }, [dayModalKey]);
 
+  const expandedPlans = useMemo(() => {
+    if (cells.length === 0) return plans;
+    return expandPlansForRange(plans, cells[0].key, cells[cells.length - 1].key);
+  }, [plans, cells]);
+
   const plansByDay = useMemo(() => {
     const map = new Map<string, PlanItem[]>();
     for (const cell of cells) {
-      const items = plans.filter((p) => planOccursOnDateKey(p, cell.key)).sort(comparePlans);
+      const items = expandedPlans
+        .filter((p) => planOccursOnDateKey(p, cell.key))
+        .sort(comparePlans);
       if (items.length > 0) map.set(cell.key, items);
     }
     return map;
-  }, [cells, plans]);
+  }, [cells, expandedPlans]);
 
   function openOverflow(
     e: React.MouseEvent<HTMLElement>,
@@ -368,7 +376,7 @@ export function PlansMonthGrid({
                           title={
                             span ? `${p.title} (Ngày ${span.dayIndex}/${span.totalDays})` : p.title
                           }
-                          className={`block w-full shrink-0 cursor-grab truncate px-2 py-[3px] text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm active:cursor-grabbing ${shapeClass} ${
+                          className={`flex w-full shrink-0 cursor-grab items-center gap-1 px-2 py-[3px] text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm active:cursor-grabbing ${shapeClass} ${
                             isDragging ? "opacity-45" : ""
                           } ${
                             p.status === "done"
@@ -378,7 +386,12 @@ export function PlansMonthGrid({
                                 : PRIORITY_META[p.priority].chipClass
                           }`}
                         >
-                          {span ? `${p.title} (${span.dayIndex}/${span.totalDays})` : p.title}
+                          {isRecurringPlan(p) && (
+                            <Repeat className="h-3 w-3 shrink-0 opacity-70" />
+                          )}
+                          <span className="truncate">
+                            {span ? `${p.title} (${span.dayIndex}/${span.totalDays})` : p.title}
+                          </span>
                         </button>
                       );
                     })}
@@ -464,6 +477,9 @@ export function PlansMonthGrid({
                       <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white">
                         <Check className="h-2.5 w-2.5 stroke-[3]" />
                       </span>
+                    )}
+                    {isRecurringPlan(p) && (
+                      <Repeat className="h-3 w-3 shrink-0 opacity-70" />
                     )}
                     <span className="truncate">
                       {span ? `${p.title} (${span.dayIndex}/${span.totalDays})` : p.title}
