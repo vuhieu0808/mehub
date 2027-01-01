@@ -41,10 +41,13 @@ import { FolderModal, type FolderFormData } from "./FolderModal";
 import { ItemActionMenu } from "./ItemActionMenu";
 import { MoveModal } from "./MoveModal";
 import {
-  UploadProgressPanel,
-  type UploadProgressState,
-  type UploadSummaryError,
-  type UploadSummaryState,
+  TransferToast,
+  type DownloadTaskItem,
+} from "./TransferToast";
+import type {
+  UploadProgressState,
+  UploadSummaryError,
+  UploadSummaryState,
 } from "./UploadProgressPanel";
 import {
   FILE_TYPE_OPTIONS,
@@ -129,6 +132,7 @@ export function FilesView() {
 
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadingFolderId, setDownloadingFolderId] = useState<string | null>(null);
+  const [downloadTasks, setDownloadTasks] = useState<DownloadTaskItem[]>([]);
   const [selectedItem, setSelectedItem] = useState<{
     kind: "folder" | "file";
     id: string;
@@ -771,30 +775,91 @@ export function FilesView() {
     }
   }
 
+  function upsertDownloadTask(task: DownloadTaskItem) {
+    setDownloadTasks((prev) => {
+      const idx = prev.findIndex((item) => item.id === task.id);
+      if (idx === -1) return [task, ...prev];
+      const next = [...prev];
+      next[idx] = task;
+      return next;
+    });
+  }
+
+  function scheduleClearDownloadTask(id: string) {
+    window.setTimeout(() => {
+      setDownloadTasks((prev) =>
+        prev.filter((item) => !(item.id === id && item.status === "done"))
+      );
+    }, 4500);
+  }
+
   async function handleDownload(file: FileItem) {
+    const taskId = `file-${file.id}`;
     setDownloadingId(file.id);
     setActionError(null);
+    upsertDownloadTask({
+      id: taskId,
+      name: file.name,
+      kind: "file",
+      status: "active",
+    });
     try {
       const blob = await apiDownloadBlob(`/api/files/${file.id}/download`);
       triggerBlobDownload(blob, file.name);
+      upsertDownloadTask({
+        id: taskId,
+        name: file.name,
+        kind: "file",
+        status: "done",
+      });
+      scheduleClearDownloadTask(taskId);
     } catch (err) {
-      setActionError(mapFileError(err, `Không thể tải xuống "${file.name}".`));
+      const message = mapFileError(err, `Không thể tải xuống "${file.name}".`);
+      upsertDownloadTask({
+        id: taskId,
+        name: file.name,
+        kind: "file",
+        status: "error",
+        error: message,
+      });
     } finally {
       setDownloadingId(null);
     }
   }
 
   async function handleDownloadFolder(folderId: string, folderName: string) {
+    const taskId = `folder-${folderId}`;
+    const safeName = folderName.trim() || "folder";
     setDownloadingFolderId(folderId);
     setActionError(null);
+    upsertDownloadTask({
+      id: taskId,
+      name: safeName,
+      kind: "folder",
+      status: "active",
+    });
     try {
       const blob = await apiDownloadBlob(`/api/folders/${folderId}/download`);
-      const safeName = folderName.trim() || "folder";
       triggerBlobDownload(blob, `${safeName}.zip`);
+      upsertDownloadTask({
+        id: taskId,
+        name: safeName,
+        kind: "folder",
+        status: "done",
+      });
+      scheduleClearDownloadTask(taskId);
     } catch (err) {
-      setActionError(
-        mapFileError(err, `Không thể tải xuống thư mục "${folderName}".`)
+      const message = mapFileError(
+        err,
+        `Không thể tải xuống thư mục "${folderName}".`
       );
+      upsertDownloadTask({
+        id: taskId,
+        name: safeName,
+        kind: "folder",
+        status: "error",
+        error: message,
+      });
     } finally {
       setDownloadingFolderId(null);
     }
@@ -1114,13 +1179,6 @@ export function FilesView() {
           }}
         />
       )}
-
-      {/* Upload progress & summary */}
-      <UploadProgressPanel
-        progress={uploadProgress}
-        summary={uploadSummary}
-        onDismissSummary={() => setUploadSummary(null)}
-      />
 
       {actionError && (
         <div
@@ -1771,6 +1829,20 @@ export function FilesView() {
           }
         }}
         onConfirm={handleDeleteConfirm}
+      />
+
+      {/* Google Drive-style floating transfer toast (bottom-right) */}
+      <TransferToast
+        uploadProgress={uploadProgress}
+        uploadSummary={uploadSummary}
+        downloads={downloadTasks}
+        onDismissUploadSummary={() => setUploadSummary(null)}
+        onDismissDownload={(id) =>
+          setDownloadTasks((prev) => prev.filter((item) => item.id !== id))
+        }
+        onDismissAllFinished={() =>
+          setDownloadTasks((prev) => prev.filter((item) => item.status === "active"))
+        }
       />
     </div>
   );
