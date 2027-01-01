@@ -328,6 +328,27 @@ export function NotesView() {
     }
   }
 
+  async function handleMoveNoteToGroup(note: NoteItem, groupName: string | null) {
+    const currentGroup = getNoteGroupKey(note, groups);
+    const extra = currentGroup === UNGROUPED_KEY ? note.tags : note.tags.slice(1);
+    const nextTags = buildNoteTags(groupName, extra);
+    const prevNotes = notes;
+    setActionError(null);
+    setNotes((prev) =>
+      sortNotes(prev.map((n) => (n.id === note.id ? { ...n, tags: nextTags } : n)))
+    );
+    try {
+      const res = await apiFetch<{ note: NoteItem }>(`/api/notes/${note.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ tags: nextTags }),
+      });
+      setNotes((prev) => sortNotes(prev.map((n) => (n.id === note.id ? res.note : n))));
+    } catch (err) {
+      setNotes(prevNotes);
+      setActionError(mapNoteError(err, "Không thể di chuyển ghi chú sang nhóm khác."));
+    }
+  }
+
   function handleToggleSelect(noteId: string) {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -505,6 +526,7 @@ export function NotesView() {
             onChangeGroupColor={(id, color) => void handleChangeGroupColor(id, color)}
             onDeleteGroup={(id, name) => void handleDeleteGroup(id, name)}
             onReorderGroups={(fromId, toIdx) => void handleReorderGroups(fromId, toIdx)}
+            onMoveNoteToGroup={(note, groupName) => void handleMoveNoteToGroup(note, groupName)}
           />
         </div>
       ) : (

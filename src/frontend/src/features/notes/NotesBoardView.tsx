@@ -26,6 +26,7 @@ interface NotesBoardViewProps {
   onChangeGroupColor: (groupId: string, color: string) => void;
   onDeleteGroup: (groupId: string, name: string) => void;
   onReorderGroups: (fromId: string, toIndex: number) => void;
+  onMoveNoteToGroup: (note: NoteItem, groupName: string | null) => void;
 }
 
 export function NotesBoardView({
@@ -45,6 +46,7 @@ export function NotesBoardView({
   onChangeGroupColor,
   onDeleteGroup,
   onReorderGroups,
+  onMoveNoteToGroup,
 }: NotesBoardViewProps) {
   const moveBtnRef = useRef<HTMLButtonElement | null>(null);
   const moveMenuRef = useRef<HTMLDivElement | null>(null);
@@ -57,6 +59,8 @@ export function NotesBoardView({
   const [editingGroupName, setEditingGroupName] = useState("");
   const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
   const [dragOverGroupId, setDragOverGroupId] = useState<string | null>(null);
+  const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null);
+  const [dragOverNoteColKey, setDragOverNoteColKey] = useState<string | null>(null);
 
   const grouped = useMemo(() => {
     const map = new Map<string, NoteItem[]>();
@@ -171,43 +175,55 @@ export function NotesBoardView({
       <div className="plans-scroll flex min-h-0 flex-1 items-stretch gap-3.5 overflow-x-auto overflow-y-hidden pt-1 pb-2 pr-1">
         {columns.map((col, idx) => {
           const isEditing = col.group ? editingGroupId === col.group.id : false;
-          const isDropTarget = col.group ? dragOverGroupId === col.group.id && draggingGroupId !== col.group.id : false;
+          const isDropColTarget = col.group ? dragOverGroupId === col.group.id && draggingGroupId !== col.group.id : false;
+          const isDropNoteTarget = Boolean(draggingNoteId) && dragOverNoteColKey === col.key;
+          const colGroupName = col.group ? col.group.name : null;
           return (
           <section
             key={col.key}
-            draggable={Boolean(col.group && !isEditing)}
-            onDragStart={(e) => {
-              if (!col.group || isEditing) return;
-              setColorPopover(null);
-              setDraggingGroupId(col.group.id);
-              e.dataTransfer.effectAllowed = "move";
-              e.dataTransfer.setData("text/plain", col.group.id);
-            }}
             onDragOver={(e) => {
-              if (!col.group || !draggingGroupId) return;
-              e.preventDefault();
-              e.dataTransfer.dropEffect = "move";
-              if (dragOverGroupId !== col.group.id) setDragOverGroupId(col.group.id);
+              if (draggingNoteId) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                if (dragOverNoteColKey !== col.key) setDragOverNoteColKey(col.key);
+                return;
+              }
+              if (col.group && draggingGroupId) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                if (dragOverGroupId !== col.group.id) setDragOverGroupId(col.group.id);
+              }
             }}
-            onDragLeave={() => {
+            onDragLeave={(e) => {
+              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+              if (draggingNoteId && dragOverNoteColKey === col.key) setDragOverNoteColKey(null);
               if (col.group && dragOverGroupId === col.group.id) setDragOverGroupId(null);
             }}
             onDrop={(e) => {
-              if (!col.group) return;
               e.preventDefault();
-              const fromId = draggingGroupId || e.dataTransfer.getData("text/plain");
-              if (fromId && fromId !== col.group.id) {
-                onReorderGroups(fromId, idx);
+              if (draggingNoteId) {
+                const draggedNote = notes.find((n) => n.id === draggingNoteId);
+                if (draggedNote) {
+                  const currentKey = getNoteGroupKey(draggedNote, groups);
+                  const targetKey = col.group ? col.group.name : UNGROUPED_KEY;
+                  if (currentKey !== targetKey) {
+                    onMoveNoteToGroup(draggedNote, colGroupName);
+                  }
+                }
+                setDraggingNoteId(null);
+                setDragOverNoteColKey(null);
+                return;
+              }
+              if (col.group && draggingGroupId && draggingGroupId !== col.group.id) {
+                onReorderGroups(draggingGroupId, idx);
               }
               setDraggingGroupId(null);
               setDragOverGroupId(null);
             }}
-            onDragEnd={() => {
-              setDraggingGroupId(null);
-              setDragOverGroupId(null);
-            }}
             className={`group/col flex h-full min-h-0 w-[264px] shrink-0 flex-col gap-2.5 rounded-[24px] transition-all duration-150 ${
-              isDropTarget ? "ring-2 ring-dashed ring-sky-500/60" : ""
+              isDropColTarget || isDropNoteTarget
+                ? "bg-white/20 ring-2 ring-dashed ring-sky-500/60"
+                : ""
             } ${draggingGroupId && col.group?.id === draggingGroupId ? "opacity-55" : ""}`}
           >
             {/* Pinned group column header pill */}
@@ -291,7 +307,24 @@ export function NotesBoardView({
 
                   {col.group && (
                     <span
-                      title="Kéo để sắp xếp nhóm"
+                      draggable
+                      onDragStart={(e) => {
+                        e.stopPropagation();
+                        setColorPopover(null);
+                        setDraggingNoteId(null);
+                        setDraggingGroupId(col.group!.id);
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("application/x-mehub-group", col.group!.id);
+                        const sectionEl = e.currentTarget.closest("section");
+                        if (sectionEl && e.dataTransfer.setDragImage) {
+                          e.dataTransfer.setDragImage(sectionEl, sectionEl.clientWidth - 24, 24);
+                        }
+                      }}
+                      onDragEnd={() => {
+                        setDraggingGroupId(null);
+                        setDragOverGroupId(null);
+                      }}
+                      title="Kéo để sắp xếp cột nhóm"
                       aria-label={`Di chuyển nhóm ${col.name}`}
                       className="shrink-0 cursor-grab touch-none rounded-full p-0.5 text-slate-500/75 transition hover:scale-110 hover:bg-white/60 hover:text-slate-900 active:scale-95 active:cursor-grabbing"
                     >
@@ -309,6 +342,20 @@ export function NotesBoardView({
                 return (
                   <article
                     key={note.id}
+                    draggable={!multiSelect}
+                    onDragStart={(e) => {
+                      if (multiSelect) return;
+                      e.stopPropagation();
+                      setColorPopover(null);
+                      setDraggingGroupId(null);
+                      setDraggingNoteId(note.id);
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("application/x-mehub-note", note.id);
+                    }}
+                    onDragEnd={() => {
+                      setDraggingNoteId(null);
+                      setDragOverNoteColKey(null);
+                    }}
                     role="button"
                     tabIndex={0}
                     onClick={() => (multiSelect ? onToggleSelect(note.id) : onEditNote(note))}
@@ -319,8 +366,10 @@ export function NotesBoardView({
                         else onEditNote(note);
                       }
                     }}
-                    className={`glass-surface cursor-pointer rounded-[20px] p-3.5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 ${
-                      selected ? "ring-2 ring-slate-900/80" : ""
+                    className={`glass-surface rounded-[20px] p-3.5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 ${
+                      multiSelect ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"
+                    } ${selected ? "ring-2 ring-slate-900/80" : ""} ${
+                      draggingNoteId === note.id ? "opacity-50" : ""
                     }`}
                   >
                     <div className="flex items-start gap-2.5">
