@@ -115,6 +115,8 @@ export function FilesView() {
   );
 
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadingFolderId, setDownloadingFolderId] = useState<string | null>(null);
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
 
   // Folder create/edit modal state
   const [folderModalOpen, setFolderModalOpen] = useState(false);
@@ -247,6 +249,7 @@ export function FilesView() {
   }
 
   function handleNavigateFolder(folderId: string | null) {
+    setSelectedFolderId(null);
     setCurrentFolderId(folderId);
     setActionError(null);
     if (isSearch || activeQuery || typeFilter !== "all" || tagFilter) {
@@ -736,6 +739,66 @@ export function FilesView() {
     }
   }
 
+  async function handleDownloadFolder(folderId: string, folderName: string) {
+    setDownloadingFolderId(folderId);
+    setActionError(null);
+    try {
+      const blob = await apiDownloadBlob(`/api/folders/${folderId}/download`);
+      const safeName = folderName.trim() || "folder";
+      triggerBlobDownload(blob, `${safeName}.zip`);
+    } catch (err) {
+      setActionError(
+        mapFileError(err, `Không thể tải xuống thư mục "${folderName}".`)
+      );
+    } finally {
+      setDownloadingFolderId(null);
+    }
+  }
+
+  async function handleRenameCurrentFolder() {
+    if (!currentFolderId) return;
+    const currentCrumb = breadcrumbs[breadcrumbs.length - 1];
+    if (!currentCrumb) return;
+    // Fetch folder details from current listing tree or open edit modal with breadcrumb info.
+    const existingInList = folders.find((f) => f.id === currentFolderId);
+    if (existingInList) {
+      openEditFolderModal(existingInList);
+      return;
+    }
+    try {
+      const parentId =
+        breadcrumbs.length >= 2 ? breadcrumbs[breadcrumbs.length - 2].id : null;
+      const parentListing = await apiFetch<ListFilesResponse>(
+        parentId ? `/api/files?folderId=${encodeURIComponent(parentId)}` : "/api/files"
+      );
+      const found = parentListing.folders.find((f) => f.id === currentFolderId);
+      if (found) {
+        openEditFolderModal(found);
+      } else {
+        openEditFolderModal({
+          id: currentFolderId,
+          parentId,
+          name: currentCrumb.name,
+          description: null,
+          tags: [],
+          createdAt: "",
+          updatedAt: "",
+        });
+      }
+    } catch {
+      openEditFolderModal({
+        id: currentFolderId,
+        parentId:
+          breadcrumbs.length >= 2 ? breadcrumbs[breadcrumbs.length - 2].id : null,
+        name: currentCrumb.name,
+        description: null,
+        tags: [],
+        createdAt: "",
+        updatedAt: "",
+      });
+    }
+  }
+
   function handleItemDragStart(
     event: DragEvent<HTMLElement>,
     payload: DraggedItemPayload
@@ -944,10 +1007,26 @@ export function FilesView() {
           breadcrumbs={breadcrumbs}
           currentFolderId={currentFolderId}
           dropTargetKey={dropTargetKey}
+          uploading={uploading}
+          downloadingCurrentFolder={
+            currentFolderId !== null && downloadingFolderId === currentFolderId
+          }
           canDropOn={(targetId) => canDropOnFolder(draggedItem, targetId)}
           onNavigate={handleNavigateFolder}
           onDragTargetChange={setDropTargetKey}
           onDropOn={(e, targetId) => void handleDropOnTarget(e, targetId)}
+          onCreateFolder={openCreateFolderModal}
+          onUploadFiles={() => fileInputRef.current?.click()}
+          onUploadFolder={() => folderInputRef.current?.click()}
+          onRenameCurrentFolder={() => void handleRenameCurrentFolder()}
+          onDownloadCurrentFolder={() => {
+            if (!currentFolderId) return;
+            const currentCrumb = breadcrumbs[breadcrumbs.length - 1];
+            void handleDownloadFolder(
+              currentFolderId,
+              currentCrumb?.name ?? "folder"
+            );
+          }}
         />
       )}
 
@@ -1050,6 +1129,8 @@ export function FilesView() {
           {folders.map((folder) => {
             const dropKey = `folder-${folder.id}`;
             const isDropActive = dropTargetKey === dropKey;
+            const isSelected = selectedFolderId === folder.id;
+            const isDownloadingFolder = downloadingFolderId === folder.id;
             const isBeingDragged =
               draggedItem?.kind === "folder" && draggedItem.id === folder.id;
 
@@ -1077,15 +1158,25 @@ export function FilesView() {
                   }
                 }}
                 onDrop={(e) => void handleDropOnTarget(e, folder.id)}
-                className={`glass-surface flex cursor-grab flex-col gap-3 overflow-hidden rounded-[24px] p-4 transition-all duration-150 active:cursor-grabbing sm:flex-row sm:items-center sm:justify-between ${
+                className={`group glass-surface flex cursor-grab flex-col gap-3 overflow-hidden rounded-[24px] p-4 transition-all duration-150 active:cursor-grabbing sm:flex-row sm:items-center sm:justify-between ${
                   isDropActive
-                    ? "ring-2 ring-sky-500/60 shadow-[0_12px_28px_-8px_rgba(14,165,233,0.35)]"
-                    : "hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)]"
+                    ? "ring-2 ring-sky-500/70 shadow-[0_12px_28px_-8px_rgba(14,165,233,0.35)]"
+                    : isSelected
+                      ? "bg-sky-50/45 ring-2 ring-sky-500/60 shadow-[0_10px_24px_-8px_rgba(14,165,233,0.22)]"
+                      : "hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)]"
                 } ${isBeingDragged ? "opacity-55" : ""}`}
               >
                 <button
                   type="button"
-                  onClick={() => handleNavigateFolder(folder.id)}
+                  onClick={() => {
+                    if (selectedFolderId === folder.id) {
+                      handleNavigateFolder(folder.id);
+                    } else {
+                      setSelectedFolderId(folder.id);
+                    }
+                  }}
+                  onDoubleClick={() => handleNavigateFolder(folder.id)}
+                  aria-pressed={isSelected}
                   className="flex min-w-0 flex-1 items-start gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 sm:items-center"
                 >
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-amber-500/20 bg-amber-400/20 text-amber-700">
@@ -1123,7 +1214,29 @@ export function FilesView() {
                   </div>
                 </button>
 
-                <div className="flex shrink-0 items-center justify-end gap-1.5 sm:self-center">
+                <div
+                  className={`flex shrink-0 items-center justify-end gap-1.5 transition-opacity duration-150 sm:self-center ${
+                    isSelected || isDownloadingFolder
+                      ? "sm:opacity-100"
+                      : "sm:pointer-events-none sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadFolder(folder.id, folder.name)}
+                    disabled={isDownloadingFolder}
+                    aria-label={`Tải xuống thư mục ${folder.name} dạng zip`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-sky-200/80 bg-sky-50/80 px-3 py-1.5 text-xs font-medium text-sky-800 transition-all duration-150 hover:scale-105 hover:bg-sky-100 hover:shadow-sm disabled:opacity-50"
+                  >
+                    {isDownloadingFolder ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {isDownloadingFolder ? "Đang nén…" : "Tải xuống"}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => openEditFolderModal(folder)}
@@ -1175,7 +1288,7 @@ export function FilesView() {
                   })
                 }
                 onDragEnd={handleItemDragEnd}
-                className={`glass-surface flex cursor-grab flex-col gap-3 overflow-hidden rounded-[24px] p-4 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] active:cursor-grabbing sm:flex-row sm:items-center sm:justify-between ${
+                className={`group glass-surface flex cursor-grab flex-col gap-3 overflow-hidden rounded-[24px] p-4 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] active:cursor-grabbing sm:flex-row sm:items-center sm:justify-between ${
                   isBeingDragged ? "opacity-55" : ""
                 }`}
               >
@@ -1220,7 +1333,13 @@ export function FilesView() {
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center justify-end gap-1.5 sm:self-center">
+                <div
+                  className={`flex shrink-0 items-center justify-end gap-1.5 transition-opacity duration-150 sm:self-center ${
+                    isDownloading
+                      ? "sm:opacity-100"
+                      : "sm:pointer-events-none sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100"
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => void handleDownload(file)}

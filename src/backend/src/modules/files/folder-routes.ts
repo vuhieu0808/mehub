@@ -1,4 +1,13 @@
+import { createRequire } from "node:module";
+import { PassThrough } from "node:stream";
+import type { Archiver } from "archiver";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+
+const require = createRequire(import.meta.url);
+const createZipArchive = require("archiver") as (
+  format: "zip",
+  options?: { zlib?: { level?: number } }
+) => Archiver;
 import { z } from "zod";
 import type { DbClient } from "../../db/pool.js";
 import type { DriveClient } from "../drive/types.js";
@@ -194,6 +203,124 @@ export function registerFolderRoutes(
       fileCount: Number(row?.file_count ?? 0),
       totalBytes: Number(row?.total_bytes ?? 0),
     };
+  });
+
+  app.get("/api/folders/:id/download", { preHandler: requireAuth }, async (request, reply) => {
+    const paramsParsed = idParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      return reply.code(400).send({ error: "INVALID_ID" });
+    }
+    const { id } = paramsParsed.data;
+    const userId = request.authUser!.id;
+
+    const rootRes = await db.query<{ id: string; name: string }>(
+      `SELECT id, name FROM folders WHERE id = $1 AND user_id = $2 LIMIT 1`,
+      [id, userId]
+    );
+    const rootFolder = rootRes.rows[0];
+    if (!rootFolder) {
+      return reply.code(404).send({ error: "FOLDER_NOT_FOUND" });
+    }
+
+    const sanitizeSegment = (segment: string) => segment.replace(/[\\/]+/g, "_").trim() || "unnamed";
+
+    const subtreeRes = await db.query<{ id: string; parent_id: string | null; name: string }>(
+      `WITH RECURSIVE subtree AS (
+         SELECT id, parent_id, name
+         FROM folders
+         WHERE id = $1 AND user_id = $2
+         UNION ALL
+         SELECT f.id, f.parent_id, f.name
+         FROM folders f
+         JOIN subtree s ON f.parent_id = s.id
+         WHERE f.user_id = $2
+       )
+       SELECT id, parent_id, name FROM subtree`,
+      [id, userId]
+    );
+
+    const folderMap = new Map<string, { parentId: string | null; name: string }>();
+    for (const row of subtreeRes.rows) {
+      folderMap.set(row.id, { parentId: row.parent_id ?? null, name: sanitizeSegment(row.name) });
+    }
+
+    const folderPathCache = new Map<string, string>();
+    const resolveZipFolderPath = (folderId: string): string => {
+      const cached = folderPathCache.get(folderId);
+      if (cached !== undefined) return cached;
+      const node = folderMap.get(folderId);
+      if (!node) return sanitizeSegment(rootFolder.name);
+      if (folderId === id || !node.parentId || !folderMap.has(node.parentId)) {
+        folderPathCache.set(folderId, node.name);
+        return node.name;
+      }
+      const parentPath = resolveZipFolderPath(node.parentId);
+      const fullPath = `${parentPath}/${node.name}`;
+      folderPathCache.set(folderId, fullPath);
+      return fullPath;
+    };
+
+    const filesRes = await db.query<{
+      folder_id: string;
+      name: string;
+      drive_file_id: string;
+    }>(
+      `WITH RECURSIVE subtree AS (
+         SELECT id FROM folders WHERE id = $1 AND user_id = $2
+         UNION ALL
+         SELECT f.id FROM folders f
+         JOIN subtree s ON f.parent_id = s.id
+         WHERE f.user_id = $2
+       )
+       SELECT folder_id, name, drive_file_id
+       FROM files
+       WHERE user_id = $2
+         AND status = 'ready'
+         AND drive_file_id IS NOT NULL
+         AND folder_id IN (SELECT id FROM subtree)`,
+      [id, userId]
+    );
+
+    // Pre-fetch folder paths and track folders containing files so empty dirs are also added.
+    const nonEmptyFolderIds = new Set<string>();
+    const entries = filesRes.rows.map((file) => {
+      nonEmptyFolderIds.add(file.folder_id);
+      const dirPath = resolveZipFolderPath(file.folder_id);
+      return {
+        driveFileId: file.drive_file_id,
+        zipPath: `${dirPath}/${sanitizeSegment(file.name)}`,
+      };
+    });
+
+    const archive = createZipArchive("zip", { zlib: { level: 6 } });
+    const output = new PassThrough();
+    archive.pipe(output);
+
+    const zipName = `${sanitizeSegment(rootFolder.name)}.zip`;
+    reply.header("Content-Type", "application/zip");
+    reply.header("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(zipName)}`);
+
+    // Stream files asynchronously into the archive while Fastify streams `output` to the client.
+    void (async () => {
+      try {
+        // Ensure root and any empty subfolders exist inside the zip.
+        for (const folderId of folderMap.keys()) {
+          if (folderId === id || !nonEmptyFolderIds.has(folderId)) {
+            archive.append(Buffer.alloc(0), { name: `${resolveZipFolderPath(folderId)}/` });
+          }
+        }
+        for (const entry of entries) {
+          const { stream } = await drive.downloadFile(entry.driveFileId);
+          archive.append(stream, { name: entry.zipPath });
+        }
+        await archive.finalize();
+      } catch (err) {
+        archive.abort();
+        output.destroy(err instanceof Error ? err : new Error(String(err)));
+      }
+    })();
+
+    return reply.send(output);
   });
 
   app.patch("/api/folders/:id", { preHandler: requireAuth }, async (request, reply) => {

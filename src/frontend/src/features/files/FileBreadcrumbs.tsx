@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { createPortal } from "react-dom";
 import {
+  ChevronDown,
   ChevronRight,
+  Download,
   Folder,
+  FolderPlus,
+  FolderUp,
   Home,
   MoreHorizontal,
+  Pencil,
+  Upload,
 } from "lucide-react";
 import { useAnimatedPresence } from "../../components/Motion";
 import type { BreadcrumbItem } from "../../lib/types";
@@ -13,6 +19,8 @@ interface FileBreadcrumbsProps {
   breadcrumbs: BreadcrumbItem[];
   currentFolderId: string | null;
   dropTargetKey: string | null;
+  uploading?: boolean;
+  downloadingCurrentFolder?: boolean;
   canDropOn: (targetFolderId: string | null) => boolean;
   onNavigate: (folderId: string | null) => void;
   onDragTargetChange: (key: string | null) => void;
@@ -20,32 +28,58 @@ interface FileBreadcrumbsProps {
     event: DragEvent<HTMLElement>,
     targetFolderId: string | null
   ) => void;
+  onCreateFolder: () => void;
+  onUploadFiles: () => void;
+  onUploadFolder: () => void;
+  onRenameCurrentFolder: () => void;
+  onDownloadCurrentFolder: () => void;
 }
 
 const MAX_VISIBLE_AFTER_HOME = 3;
 const TAIL_VISIBLE_COUNT = 2;
 const CLOSE_DELAY_MS = 180;
 
+type OpenMenuKind = "hidden" | "home" | "current" | null;
+
 export function FileBreadcrumbs({
   breadcrumbs,
   currentFolderId,
   dropTargetKey,
+  uploading = false,
+  downloadingCurrentFolder = false,
   canDropOn,
   onNavigate,
   onDragTargetChange,
   onDropOn,
+  onCreateFolder,
+  onUploadFiles,
+  onUploadFolder,
+  onRenameCurrentFolder,
+  onDownloadCurrentFolder,
 }: FileBreadcrumbsProps) {
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const hiddenTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const homeTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const currentTriggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
 
-  const [open, setOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<OpenMenuKind>(null);
+  const [renderedMenu, setRenderedMenu] = useState<OpenMenuKind>(null);
   const [coords, setCoords] = useState<{ top: number; left: number }>({
     top: 0,
     left: 0,
   });
 
-  const { shouldRender, isExiting } = useAnimatedPresence(open, 180);
+  const { shouldRender, isExiting } = useAnimatedPresence(
+    openMenu !== null,
+    180
+  );
+
+  useEffect(() => {
+    if (openMenu !== null) {
+      setRenderedMenu(openMenu);
+    }
+  }, [openMenu]);
 
   const shouldCollapse = breadcrumbs.length > MAX_VISIBLE_AFTER_HOME;
   const hiddenCrumbs = shouldCollapse
@@ -62,8 +96,14 @@ export function FileBreadcrumbs({
     }
   }
 
-  function updateCoords() {
-    const rect = triggerRef.current?.getBoundingClientRect();
+  function updateCoordsFor(kind: OpenMenuKind) {
+    const el =
+      kind === "hidden"
+        ? hiddenTriggerRef.current
+        : kind === "home"
+          ? homeTriggerRef.current
+          : currentTriggerRef.current;
+    const rect = el?.getBoundingClientRect();
     if (!rect) return;
     const width = 220;
     const left = Math.max(
@@ -73,16 +113,21 @@ export function FileBreadcrumbs({
     setCoords({ top: rect.bottom + 6, left });
   }
 
-  function openMenu() {
+  function showMenu(kind: Exclude<OpenMenuKind, null>) {
     clearCloseTimer();
-    updateCoords();
-    setOpen(true);
+    updateCoordsFor(kind);
+    setOpenMenu(kind);
+  }
+
+  function closeMenuNow() {
+    clearCloseTimer();
+    setOpenMenu(null);
   }
 
   function scheduleClose() {
     clearCloseTimer();
     closeTimerRef.current = window.setTimeout(() => {
-      setOpen(false);
+      setOpenMenu(null);
       closeTimerRef.current = null;
     }, CLOSE_DELAY_MS);
   }
@@ -92,22 +137,24 @@ export function FileBreadcrumbs({
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (openMenu === null) return;
     function onDocDown(e: MouseEvent) {
       const target = e.target as Node;
       if (
-        triggerRef.current?.contains(target) ||
-        menuRef.current?.contains(target)
+        menuRef.current?.contains(target) ||
+        hiddenTriggerRef.current?.contains(target) ||
+        homeTriggerRef.current?.contains(target) ||
+        currentTriggerRef.current?.contains(target)
       ) {
         return;
       }
-      setOpen(false);
+      setOpenMenu(null);
     }
     function onEsc(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") setOpenMenu(null);
     }
     function onScrollOrResize() {
-      updateCoords();
+      updateCoordsFor(openMenu);
     }
     document.addEventListener("mousedown", onDocDown);
     window.addEventListener("keydown", onEsc);
@@ -119,7 +166,9 @@ export function FileBreadcrumbs({
       window.removeEventListener("resize", onScrollOrResize);
       window.removeEventListener("scroll", onScrollOrResize, true);
     };
-  }, [open]);
+  }, [openMenu]);
+
+  const activeMenuKind = openMenu ?? renderedMenu;
 
   return (
     <>
@@ -128,8 +177,20 @@ export function FileBreadcrumbs({
         className="glass-surface flex items-center gap-1 overflow-x-auto rounded-[20px] px-3.5 py-2 text-sm whitespace-nowrap"
       >
         <button
+          ref={homeTriggerRef}
           type="button"
-          onClick={() => onNavigate(null)}
+          onClick={() => {
+            if (currentFolderId === null) {
+              if (openMenu === "home") {
+                closeMenuNow();
+              } else {
+                showMenu("home");
+              }
+            } else {
+              closeMenuNow();
+              onNavigate(null);
+            }
+          }}
           onDragOver={(e) => {
             if (!canDropOn(null)) return;
             e.preventDefault();
@@ -140,39 +201,47 @@ export function FileBreadcrumbs({
             if (dropTargetKey === "crumb-root") onDragTargetChange(null);
           }}
           onDrop={(e) => onDropOn(e, null)}
+          aria-haspopup={currentFolderId === null ? "menu" : undefined}
+          aria-expanded={currentFolderId === null ? openMenu === "home" : undefined}
           className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 transition-all duration-150 ${
             dropTargetKey === "crumb-root"
               ? "bg-sky-500/15 font-semibold text-sky-800 ring-2 ring-sky-500/50"
               : currentFolderId === null
-                ? "font-semibold text-sky-700"
+                ? "font-semibold text-sky-700 hover:bg-white/60"
                 : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
           }`}
         >
           <Home className="h-3.5 w-3.5 shrink-0" />
           <span>Home</span>
+          {currentFolderId === null && (
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-sky-600/80 transition-transform duration-150 ${
+                openMenu === "home" ? "rotate-180" : ""
+              }`}
+            />
+          )}
         </button>
 
         {shouldCollapse && (
           <span className="inline-flex shrink-0 items-center gap-1">
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             <button
-              ref={triggerRef}
+              ref={hiddenTriggerRef}
               type="button"
               aria-label="Xem các thư mục trung gian"
               aria-haspopup="menu"
-              aria-expanded={open}
-              onMouseEnter={openMenu}
+              aria-expanded={openMenu === "hidden"}
+              onMouseEnter={() => showMenu("hidden")}
               onMouseLeave={scheduleClose}
               onClick={() => {
-                if (open) {
-                  clearCloseTimer();
-                  setOpen(false);
+                if (openMenu === "hidden") {
+                  closeMenuNow();
                 } else {
-                  openMenu();
+                  showMenu("hidden");
                 }
               }}
               className={`inline-flex items-center rounded-full px-2 py-1 text-slate-600 transition-colors duration-150 hover:bg-white/60 hover:text-slate-900 ${
-                open ? "bg-white/65 text-slate-900" : ""
+                openMenu === "hidden" ? "bg-white/65 text-slate-900" : ""
               }`}
             >
               <MoreHorizontal className="h-4 w-4" />
@@ -185,11 +254,26 @@ export function FileBreadcrumbs({
           const targetKey = `crumb-${crumb.id}`;
           const isDropActive = dropTargetKey === targetKey;
           return (
-            <span key={crumb.id} className="inline-flex min-w-0 shrink-0 items-center gap-1">
+            <span
+              key={crumb.id}
+              className="inline-flex min-w-0 shrink-0 items-center gap-1"
+            >
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
               <button
+                ref={isLast ? currentTriggerRef : undefined}
                 type="button"
-                onClick={() => onNavigate(crumb.id)}
+                onClick={() => {
+                  if (isLast) {
+                    if (openMenu === "current") {
+                      closeMenuNow();
+                    } else {
+                      showMenu("current");
+                    }
+                  } else {
+                    closeMenuNow();
+                    onNavigate(crumb.id);
+                  }
+                }}
                 onDragOver={(e) => {
                   if (!canDropOn(crumb.id)) return;
                   e.preventDefault();
@@ -200,15 +284,24 @@ export function FileBreadcrumbs({
                   if (dropTargetKey === targetKey) onDragTargetChange(null);
                 }}
                 onDrop={(e) => onDropOn(e, crumb.id)}
-                className={`max-w-[180px] truncate rounded-full px-2.5 py-1 transition-all duration-150 ${
+                aria-haspopup={isLast ? "menu" : undefined}
+                aria-expanded={isLast ? openMenu === "current" : undefined}
+                className={`inline-flex max-w-[200px] items-center gap-1 rounded-full px-2.5 py-1 transition-all duration-150 ${
                   isDropActive
                     ? "bg-sky-500/15 font-semibold text-sky-800 ring-2 ring-sky-500/50"
                     : isLast
-                      ? "font-semibold text-sky-700"
+                      ? "font-semibold text-sky-700 hover:bg-white/60"
                       : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
                 }`}
               >
-                {crumb.name}
+                <span className="truncate">{crumb.name}</span>
+                {isLast && (
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 shrink-0 text-sky-600/80 transition-transform duration-150 ${
+                      openMenu === "current" ? "rotate-180" : ""
+                    }`}
+                  />
+                )}
               </button>
             </span>
           );
@@ -216,36 +309,120 @@ export function FileBreadcrumbs({
       </nav>
 
       {shouldRender &&
+        activeMenuKind &&
         createPortal(
           <div
             ref={menuRef}
             role="menu"
-            aria-label="Các thư mục trung gian"
-            onMouseEnter={clearCloseTimer}
-            onMouseLeave={scheduleClose}
+            aria-label={
+              activeMenuKind === "hidden"
+                ? "Các thư mục trung gian"
+                : "Thao tác nhanh"
+            }
+            onMouseEnter={activeMenuKind === "hidden" ? clearCloseTimer : undefined}
+            onMouseLeave={activeMenuKind === "hidden" ? scheduleClose : undefined}
             style={{ top: coords.top, left: coords.left, minWidth: 220 }}
-            className={`glass-popover fixed z-[110] max-h-64 max-w-[300px] overflow-y-auto rounded-2xl p-1.5 ${
+            className={`glass-popover fixed z-[110] max-h-72 max-w-[300px] overflow-y-auto rounded-2xl p-1.5 ${
               isExiting
                 ? "animate-drop-out pointer-events-none"
                 : "animate-rise-in"
             }`}
           >
-            {hiddenCrumbs.map((crumb) => (
-              <button
-                key={crumb.id}
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  clearCloseTimer();
-                  setOpen(false);
-                  onNavigate(crumb.id);
-                }}
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8 hover:text-slate-950"
-              >
-                <Folder className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                <span className="min-w-0 flex-1 truncate">{crumb.name}</span>
-              </button>
-            ))}
+            {activeMenuKind === "hidden" &&
+              hiddenCrumbs.map((crumb) => (
+                <button
+                  key={crumb.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeMenuNow();
+                    onNavigate(crumb.id);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8 hover:text-slate-950"
+                >
+                  <Folder className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                  <span className="min-w-0 flex-1 truncate">{crumb.name}</span>
+                </button>
+              ))}
+
+            {(activeMenuKind === "home" || activeMenuKind === "current") && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={uploading}
+                  onClick={() => {
+                    closeMenuNow();
+                    onCreateFolder();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8 hover:text-slate-950 disabled:opacity-50"
+                >
+                  <FolderPlus className="h-3.5 w-3.5 shrink-0 text-sky-700" />
+                  <span>Tạo thư mục</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={uploading}
+                  onClick={() => {
+                    closeMenuNow();
+                    onUploadFiles();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8 hover:text-slate-950 disabled:opacity-50"
+                >
+                  <Upload className="h-3.5 w-3.5 shrink-0 text-sky-700" />
+                  <span>Tải tệp lên</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={uploading}
+                  onClick={() => {
+                    closeMenuNow();
+                    onUploadFolder();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8 hover:text-slate-950 disabled:opacity-50"
+                >
+                  <FolderUp className="h-3.5 w-3.5 shrink-0 text-sky-700" />
+                  <span>Tải thư mục lên</span>
+                </button>
+
+                {activeMenuKind === "current" && (
+                  <>
+                    <div className="my-1 border-t border-slate-900/10" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        closeMenuNow();
+                        onRenameCurrentFolder();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8 hover:text-slate-950"
+                    >
+                      <Pencil className="h-3.5 w-3.5 shrink-0 text-slate-600" />
+                      <span>Đổi tên / Sửa thư mục</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={downloadingCurrentFolder}
+                      onClick={() => {
+                        closeMenuNow();
+                        onDownloadCurrentFolder();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-sky-800 transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8 disabled:opacity-50"
+                    >
+                      <Download className="h-3.5 w-3.5 shrink-0 text-sky-700" />
+                      <span>
+                        {downloadingCurrentFolder
+                          ? "Đang nén & tải xuống…"
+                          : "Tải xuống (.zip)"}
+                      </span>
+                    </button>
+                  </>
+                )}
+              </>
+            )}
           </div>,
           document.body
         )}
