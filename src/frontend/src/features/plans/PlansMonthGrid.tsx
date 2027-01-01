@@ -7,6 +7,7 @@ import {
   buildMonthGrid,
   comparePlans,
   fromLocalDateKey,
+  getEventDaySpanInfo,
   isPlanOverdue,
   planOccursOnDateKey,
 } from "./dateUtils";
@@ -345,6 +346,14 @@ export function PlansMonthGrid({
                     {items.slice(0, visibleDesktopCount).map((p) => {
                       const isDragging = dragState?.plan.id === p.id;
                       const overdue = isPlanOverdue(p);
+                      const span = getEventDaySpanInfo(p, cell.key);
+                      const shapeClass = span
+                        ? span.position === "start"
+                          ? "rounded-l-full rounded-r-[4px]"
+                          : span.position === "end"
+                            ? "rounded-l-[4px] rounded-r-full"
+                            : "rounded-[4px] opacity-85"
+                        : "rounded-full";
                       return (
                         <button
                           key={p.id}
@@ -356,7 +365,10 @@ export function PlansMonthGrid({
                             e.stopPropagation();
                             onEdit(p);
                           }}
-                          className={`block w-full shrink-0 cursor-grab truncate rounded-full px-2 py-[3px] text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm active:cursor-grabbing ${
+                          title={
+                            span ? `${p.title} (Ngày ${span.dayIndex}/${span.totalDays})` : p.title
+                          }
+                          className={`block w-full shrink-0 cursor-grab truncate px-2 py-[3px] text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm active:cursor-grabbing ${shapeClass} ${
                             isDragging ? "opacity-45" : ""
                           } ${
                             p.status === "done"
@@ -366,7 +378,7 @@ export function PlansMonthGrid({
                                 : PRIORITY_META[p.priority].chipClass
                           }`}
                         >
-                          {p.title}
+                          {span ? `${p.title} (${span.dayIndex}/${span.totalDays})` : p.title}
                         </button>
                       );
                     })}
@@ -534,17 +546,21 @@ export function PlansMonthGrid({
                   </div>
                 ) : (
                   <div className="space-y-2.5">
-                    {items.map((plan) => (
-                      <PlanCard
-                        key={plan.id}
-                        plan={plan}
-                        onToggleDone={onToggleDone}
-                        onToggleStar={onToggleStar}
-                        onMoveToDate={onMoveToDate}
-                        onDelete={onDelete}
-                        onEdit={onEdit}
-                      />
-                    ))}
+                    {items.map((plan) => {
+                      const span = getEventDaySpanInfo(plan, renderedDayKey);
+                      return (
+                        <PlanCard
+                          key={plan.id}
+                          plan={plan}
+                          daySpanLabel={span ? `Ngày ${span.dayIndex}/${span.totalDays}` : null}
+                          onToggleDone={onToggleDone}
+                          onToggleStar={onToggleStar}
+                          onMoveToDate={onMoveToDate}
+                          onDelete={onDelete}
+                          onEdit={onEdit}
+                        />
+                      );
+                    })}
                   </div>
                 )}
               </div>

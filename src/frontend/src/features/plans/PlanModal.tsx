@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, Loader2, Trash2, X } from "lucide-react";
 import { useAnimatedPresence } from "../../components/Motion";
 import type { PlanItem, PlanKind, PlanPriority, PlanStatus } from "../../lib/types";
-import { addDays, fromLocalDateKey, toLocalDateKey } from "./dateUtils";
+import { addDays, endOfLocalDay, fromLocalDateKey, toLocalDateKey } from "./dateUtils";
 import {
   formatShortDateLabel,
   GlassDatePicker,
@@ -80,6 +80,8 @@ export function PlanModal({
   const [selectedGroup, setSelectedGroup] = useState<string>("");
   const [dateKey, setDateKey] = useState(defaultDateKey);
   const [dateChoice, setDateChoice] = useState<DateChoice>("today");
+  const [endDateKey, setEndDateKey] = useState("");
+  const [showEndDatePicker, setShowEndDatePicker] = useState(false);
   const [timeStr, setTimeStr] = useState("");
   const [endTimeStr, setEndTimeStr] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
@@ -111,6 +113,14 @@ export function PlanModal({
       const key = anchor ? toLocalDateKey(new Date(anchor)) : "";
       setDateKey(key || defaultDateKey);
       setDateChoice(key ? resolveChoiceFromKey(key) : "none");
+      if (initialPlan.kind === "event" && initialPlan.endAt) {
+        const parsedEnd = new Date(initialPlan.endAt);
+        const endKey = Number.isNaN(parsedEnd.getTime()) ? "" : toLocalDateKey(parsedEnd);
+        setEndDateKey(endKey && key && endKey > key ? endKey : "");
+      } else {
+        setEndDateKey("");
+      }
+      setShowEndDatePicker(false);
       setTimeStr(initialPlan.allDay ? "" : formatTimeInput(anchor));
       setEndTimeStr(initialPlan.allDay ? "" : formatTimeInput(initialPlan.endAt));
     } else {
@@ -122,6 +132,8 @@ export function PlanModal({
       setSelectedGroup(defaultGroup ?? "");
       setDateKey(defaultDateKey);
       setDateChoice(defaultDateKey ? resolveChoiceFromKey(defaultDateKey) : "none");
+      setEndDateKey("");
+      setShowEndDatePicker(false);
       setTimeStr("");
       setEndTimeStr("");
     }
@@ -175,8 +187,16 @@ export function PlanModal({
         setLocalError("Sự kiện bắt buộc phải có ngày bắt đầu.");
         return;
       }
+      if (endDateKey && endDateKey < dateKey) {
+        setLocalError("Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.");
+        return;
+      }
       startAt = combineDateAndTime(dateKey, timeStr);
-      if (!allDay && endTimeStr) {
+      if (endDateKey && endDateKey > dateKey) {
+        endAt = allDay
+          ? endOfLocalDay(fromLocalDateKey(endDateKey)).toISOString()
+          : combineDateAndTime(endDateKey, endTimeStr || timeStr);
+      } else if (!allDay && endTimeStr) {
         endAt = combineDateAndTime(dateKey, endTimeStr);
         if (Date.parse(endAt) < Date.parse(startAt)) {
           setLocalError("Giờ kết thúc phải sau hoặc bằng giờ bắt đầu.");
@@ -323,6 +343,10 @@ export function PlanModal({
                         setDateChoice(resolveChoiceFromKey(defaultDateKey || todayKey));
                         setDateKey(defaultDateKey || todayKey);
                       }
+                      if (next === "task") {
+                        setEndDateKey("");
+                        setShowEndDatePicker(false);
+                      }
                     }}
                     className="text-[11px] font-semibold text-sky-700 hover:underline"
                   >
@@ -362,6 +386,47 @@ export function PlanModal({
                 <p className="mt-1.5 text-xs text-slate-500">
                   Lưu vào nhóm trong Kho công việc (không gắn ngày).
                 </p>
+              )}
+
+              {kind === "event" && dateChoice !== "none" && (
+                <div className="mt-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!endDateKey) {
+                          setEndDateKey(toLocalDateKey(addDays(fromLocalDateKey(dateKey), 1)));
+                          setShowEndDatePicker(true);
+                        } else {
+                          setShowEndDatePicker((prev) => !prev);
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-sky-700 hover:underline"
+                    >
+                      {endDateKey
+                        ? `Kết thúc: ${formatShortDateLabel(endDateKey)}`
+                        : "+ Ngày kết thúc"}
+                    </button>
+                    {endDateKey && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEndDateKey("");
+                          setShowEndDatePicker(false);
+                        }}
+                        className="text-[11px] font-medium text-slate-500 hover:text-slate-800"
+                      >
+                        Bỏ
+                      </button>
+                    )}
+                  </div>
+                  {showEndDatePicker && endDateKey && (
+                    <GlassDatePicker
+                      value={endDateKey}
+                      onChange={(nextKey) => setEndDateKey(nextKey)}
+                    />
+                  )}
+                </div>
               )}
             </div>
 

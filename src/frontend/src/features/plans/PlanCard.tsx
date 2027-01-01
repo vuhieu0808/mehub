@@ -31,6 +31,7 @@ interface PlanCardProps {
   onDelete: (plan: PlanItem) => void;
   onToggleStar?: (plan: PlanItem) => void;
   onMoveToDate?: (plan: PlanItem, dateKey: string | null) => void;
+  daySpanLabel?: string | null;
   draggable?: boolean;
   isDragging?: boolean;
   onDragStart?: (e: DragEvent<HTMLElement>) => void;
@@ -44,6 +45,7 @@ export function PlanCard({
   onDelete,
   onToggleStar,
   onMoveToDate,
+  daySpanLabel = null,
   draggable = false,
   isDragging = false,
   onDragStart,
@@ -182,6 +184,11 @@ export function PlanCard({
             >
               {meta.code}
             </span>
+            {daySpanLabel && (
+              <span className="inline-flex items-center rounded-full border border-indigo-500/25 bg-indigo-500/12 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-indigo-800">
+                {daySpanLabel}
+              </span>
+            )}
             {overdue && (
               <span className="inline-flex items-center gap-0.5 rounded-full border border-rose-500/30 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-rose-700">
                 <AlertCircle className="h-2.5 w-2.5" />

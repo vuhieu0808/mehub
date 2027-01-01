@@ -145,6 +145,35 @@ export function planOccursOnDateKey(plan: PlanItem, dateKey: string): boolean {
   return dateKey >= startKey && dateKey <= endKey;
 }
 
+export interface EventDaySpanInfo {
+  dayIndex: number;
+  totalDays: number;
+  position: "start" | "middle" | "end";
+}
+
+const DAY_MS = 86_400_000;
+
+export function getEventDaySpanInfo(plan: PlanItem, dateKey: string): EventDaySpanInfo | null {
+  if (plan.kind !== "event" || !plan.startAt || !plan.endAt) return null;
+  const start = new Date(plan.startAt);
+  const end = new Date(plan.endAt);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+
+  const startKey = toLocalDateKey(start);
+  const endKey = toLocalDateKey(end);
+  if (endKey <= startKey || dateKey < startKey || dateKey > endKey) return null;
+
+  const startMidnight = fromLocalDateKey(startKey).getTime();
+  const endMidnight = fromLocalDateKey(endKey).getTime();
+  const currentMidnight = fromLocalDateKey(dateKey).getTime();
+
+  const totalDays = Math.round((endMidnight - startMidnight) / DAY_MS) + 1;
+  const dayIndex = Math.round((currentMidnight - startMidnight) / DAY_MS) + 1;
+  const position = dayIndex === 1 ? "start" : dayIndex === totalDays ? "end" : "middle";
+
+  return { dayIndex, totalDays, position };
+}
+
 export function comparePlans(a: PlanItem, b: PlanItem): number {
   const doneDiff = Number(a.status === "done") - Number(b.status === "done");
   if (doneDiff !== 0) return doneDiff;
