@@ -14,6 +14,8 @@ import {
   FolderOpen,
   FolderPlus,
   FolderUp,
+  LayoutGrid,
+  List,
   Loader2,
   Pencil,
   Search,
@@ -32,10 +34,11 @@ import type {
   FolderTreeNode,
 } from "../../lib/types";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
-import { FileBreadcrumbs } from "./FileBreadcrumbs";
+import { FileBreadcrumbs, type FileViewMode } from "./FileBreadcrumbs";
 import { FileEditModal, type FileEditFormData } from "./FileEditModal";
 import { FileFilterSelect } from "./FileFilterSelect";
 import { FolderModal, type FolderFormData } from "./FolderModal";
+import { ItemActionMenu } from "./ItemActionMenu";
 import { MoveModal } from "./MoveModal";
 import {
   UploadProgressPanel,
@@ -83,6 +86,16 @@ type DeleteTarget =
 
 const UPLOAD_CONCURRENCY = 2;
 const DRAG_MIME = "application/x-mehub-file-item";
+const VIEW_MODE_STORAGE_KEY = "mehub_files_view_mode";
+
+function loadInitialViewMode(): FileViewMode {
+  try {
+    const saved = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+    return saved === "grid" ? "grid" : "list";
+  } catch {
+    return "list";
+  }
+}
 
 interface DraggedItemPayload {
   kind: "folder" | "file";
@@ -120,6 +133,16 @@ export function FilesView() {
     kind: "folder" | "file";
     id: string;
   } | null>(null);
+  const [viewMode, setViewMode] = useState<FileViewMode>(loadInitialViewMode);
+
+  function handleViewModeChange(next: FileViewMode) {
+    setViewMode(next);
+    try {
+      window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
 
   // Folder create/edit modal state
   const [folderModalOpen, setFolderModalOpen] = useState(false);
@@ -898,7 +921,9 @@ export function FilesView() {
   );
 
   return (
-    <div className="space-y-4">
+    <div className="flex min-h-0 flex-col gap-4 md:h-[calc(100dvh-10.5rem)]">
+      {/* Pinned top area aligned with cards next to .plans-scroll scrollbar */}
+      <div className="shrink-0 space-y-3 md:pr-[18px]">
       {/* Toolbar */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
@@ -1015,19 +1040,57 @@ export function FilesView() {
             <Search className="h-4 w-4 shrink-0 text-sky-600" />
             <span>Kết quả tìm kiếm toàn bộ thư mục</span>
           </div>
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold text-slate-700 transition-all duration-150 hover:-translate-y-px hover:shadow-sm"
-          >
-            <X className="h-3.5 w-3.5" />
-            <span>Xóa bộ lọc</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold text-slate-700 transition-all duration-150 hover:-translate-y-px hover:shadow-sm"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>Xóa bộ lọc</span>
+            </button>
+            <div
+              role="group"
+              aria-label="Chế độ hiển thị"
+              className="flex shrink-0 items-center gap-1 rounded-full border border-slate-900/10 bg-white/45 p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => handleViewModeChange("list")}
+                aria-label="Hiển thị dạng danh sách"
+                aria-pressed={viewMode === "list"}
+                title="Danh sách"
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-all duration-150 ${
+                  viewMode === "list"
+                    ? "glass-pill-active text-sky-700"
+                    : "text-slate-500 hover:bg-white/55 hover:text-slate-900"
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleViewModeChange("grid")}
+                aria-label="Hiển thị dạng lưới"
+                aria-pressed={viewMode === "grid"}
+                title="Lưới"
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-all duration-150 ${
+                  viewMode === "grid"
+                    ? "glass-pill-active text-sky-700"
+                    : "text-slate-500 hover:bg-white/55 hover:text-slate-900"
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
         </div>
       ) : (
         <FileBreadcrumbs
           breadcrumbs={breadcrumbs}
           currentFolderId={currentFolderId}
+          viewMode={viewMode}
+          onViewModeChange={handleViewModeChange}
           dropTargetKey={dropTargetKey}
           uploading={uploading}
           downloadingCurrentFolder={
@@ -1075,6 +1138,10 @@ export function FilesView() {
           </button>
         </div>
       )}
+      </div>
+
+      {/* Scrollable content area with external scrollbar */}
+      <div className="plans-scroll min-h-0 flex-1 overflow-y-auto pt-0.5 pb-4">
 
       {/* Loading / Error / Empty / List states */}
       {loading ? (
@@ -1145,9 +1212,9 @@ export function FilesView() {
             </>
           )}
         </div>
-      ) : (
-        <div className="grid gap-3">
-          {/* Folders first */}
+      ) : viewMode === "grid" ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {/* Folders (Grid) */}
           {folders.map((folder) => {
             const dropKey = `folder-${folder.id}`;
             const isDropActive = dropTargetKey === dropKey;
@@ -1182,7 +1249,213 @@ export function FilesView() {
                   }
                 }}
                 onDrop={(e) => void handleDropOnTarget(e, folder.id)}
-                className={`group glass-surface flex cursor-grab flex-col gap-3 overflow-hidden rounded-[24px] p-4 transition-all duration-150 active:cursor-grabbing sm:flex-row sm:items-center sm:justify-between ${
+                className={`group glass-surface relative flex cursor-grab flex-col gap-2.5 overflow-hidden rounded-[22px] p-3.5 transition-all duration-150 active:cursor-grabbing ${
+                  isDropActive
+                    ? "ring-2 ring-sky-500/70 shadow-[0_12px_28px_-8px_rgba(14,165,233,0.35)]"
+                    : isSelected
+                      ? "bg-sky-50/45 ring-2 ring-sky-500/60 shadow-[0_10px_24px_-8px_rgba(14,165,233,0.22)]"
+                      : "hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)]"
+                } ${isBeingDragged ? "opacity-55" : ""}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isSelected) {
+                        handleNavigateFolder(folder.id);
+                      } else {
+                        setSelectedItem({ kind: "folder", id: folder.id });
+                      }
+                    }}
+                    onDoubleClick={() => handleNavigateFolder(folder.id)}
+                    aria-pressed={isSelected}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-amber-500/20 bg-amber-400/20 text-amber-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40"
+                  >
+                    <Folder className="h-5 w-5" />
+                  </button>
+                  <ItemActionMenu
+                    itemKind="folder"
+                    itemName={folder.name}
+                    downloading={isDownloadingFolder}
+                    onDownload={() => void handleDownloadFolder(folder.id, folder.name)}
+                    onEdit={() => openEditFolderModal(folder)}
+                    onMove={() => void openMoveModal({ kind: "folder", item: folder })}
+                    onDelete={() => void openDeleteModal({ kind: "folder", item: folder })}
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isSelected) {
+                      handleNavigateFolder(folder.id);
+                    } else {
+                      setSelectedItem({ kind: "folder", id: folder.id });
+                    }
+                  }}
+                  onDoubleClick={() => handleNavigateFolder(folder.id)}
+                  className="min-w-0 flex-1 text-left focus:outline-none"
+                >
+                  <h3 className="truncate text-sm font-semibold text-slate-900">
+                    {folder.name}
+                  </h3>
+                  {isSearch && folder.folderPath && (
+                    <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                      {folder.folderPath}
+                    </p>
+                  )}
+                  {folder.description && (
+                    <p className="mt-1 line-clamp-2 break-words [overflow-wrap:anywhere] text-xs text-slate-600">
+                      {folder.description}
+                    </p>
+                  )}
+                  {folder.tags.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {folder.tags.slice(0, 2).map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex max-w-full items-center truncate rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-800"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
+                      {folder.tags.length > 2 && (
+                        <span className="text-[10px] font-medium text-slate-500">
+                          +{folder.tags.length - 2}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </button>
+              </article>
+            );
+          })}
+
+          {/* Files (Grid) */}
+          {files.map((file) => {
+            const Icon = getFileIcon(file.mimeType);
+            const isDownloading = downloadingId === file.id;
+            const isSelected =
+              selectedItem?.kind === "file" && selectedItem.id === file.id;
+            const isBeingDragged =
+              draggedItem?.kind === "file" && draggedItem.id === file.id;
+
+            return (
+              <article
+                key={file.id}
+                data-file-card="file"
+                draggable={!uploading && !deleting && !isDownloading}
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest("button")) return;
+                  setSelectedItem({ kind: "file", id: file.id });
+                }}
+                onDragStart={(e) =>
+                  handleItemDragStart(e, {
+                    kind: "file",
+                    id: file.id,
+                    currentParentId: file.folderId,
+                  })
+                }
+                onDragEnd={handleItemDragEnd}
+                aria-selected={isSelected}
+                className={`group glass-surface relative flex cursor-grab flex-col gap-2.5 overflow-hidden rounded-[22px] p-3.5 transition-all duration-150 active:cursor-grabbing ${
+                  isSelected
+                    ? "bg-sky-50/45 ring-2 ring-sky-500/60 shadow-[0_10px_24px_-8px_rgba(14,165,233,0.22)]"
+                    : "hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)]"
+                } ${isBeingDragged ? "opacity-55" : ""}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/60 bg-sky-500/15 text-sky-700">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <ItemActionMenu
+                    itemKind="file"
+                    itemName={file.name}
+                    downloading={isDownloading}
+                    onDownload={() => void handleDownload(file)}
+                    onEdit={() => setEditingFile(file)}
+                    onMove={() => void openMoveModal({ kind: "file", item: file })}
+                    onDelete={() => void openDeleteModal({ kind: "file", item: file })}
+                  />
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <h3 className="truncate text-sm font-semibold text-slate-900">
+                    {file.name}
+                  </h3>
+                  {isSearch && file.folderPath && (
+                    <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                      {file.folderPath}
+                    </p>
+                  )}
+                  {file.description && (
+                    <p className="mt-1 line-clamp-2 break-words [overflow-wrap:anywhere] text-xs text-slate-600">
+                      {file.description}
+                    </p>
+                  )}
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {formatBytes(file.sizeBytes)} • {formatDate(file.createdAt)}
+                  </p>
+                  {file.tags.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {file.tags.slice(0, 2).map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex max-w-full items-center truncate rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-800"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
+                      {file.tags.length > 2 && (
+                        <span className="text-[10px] font-medium text-slate-500">
+                          +{file.tags.length - 2}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="grid gap-3">
+          {/* Folders first (List) */}
+          {folders.map((folder) => {
+            const dropKey = `folder-${folder.id}`;
+            const isDropActive = dropTargetKey === dropKey;
+            const isSelected =
+              selectedItem?.kind === "folder" && selectedItem.id === folder.id;
+            const isDownloadingFolder = downloadingFolderId === folder.id;
+            const isBeingDragged =
+              draggedItem?.kind === "folder" && draggedItem.id === folder.id;
+
+            return (
+              <article
+                key={dropKey}
+                data-file-card="folder"
+                draggable={!uploading && !deleting}
+                onDragStart={(e) =>
+                  handleItemDragStart(e, {
+                    kind: "folder",
+                    id: folder.id,
+                    currentParentId: folder.parentId,
+                  })
+                }
+                onDragEnd={handleItemDragEnd}
+                onDragOver={(e) => {
+                  if (!canDropOnFolder(draggedItem, folder.id)) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  setDropTargetKey(dropKey);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    if (dropTargetKey === dropKey) setDropTargetKey(null);
+                  }
+                }}
+                onDrop={(e) => void handleDropOnTarget(e, folder.id)}
+                className={`group glass-surface flex cursor-grab items-center justify-between gap-3 overflow-hidden rounded-[24px] p-4 transition-all duration-150 active:cursor-grabbing ${
                   isDropActive
                     ? "ring-2 ring-sky-500/70 shadow-[0_12px_28px_-8px_rgba(14,165,233,0.35)]"
                     : isSelected
@@ -1238,62 +1511,72 @@ export function FilesView() {
                   </div>
                 </button>
 
-                <div
-                  className={`flex shrink-0 items-center justify-end gap-1.5 transition-opacity duration-150 sm:self-center ${
-                    isSelected || isDownloadingFolder
-                      ? "sm:opacity-100"
-                      : "sm:pointer-events-none sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadFolder(folder.id, folder.name)}
-                    disabled={isDownloadingFolder}
-                    aria-label={`Tải xuống thư mục ${folder.name} dạng zip`}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-sky-200/80 bg-sky-50/80 px-3 py-1.5 text-xs font-medium text-sky-800 transition-all duration-150 hover:scale-105 hover:bg-sky-100 hover:shadow-sm disabled:opacity-50"
+                <div className="flex shrink-0 items-center gap-1.5 self-center">
+                  <div
+                    className={`hidden items-center gap-1.5 transition-opacity duration-150 sm:flex ${
+                      isSelected || isDownloadingFolder
+                        ? "opacity-100"
+                        : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+                    }`}
                   >
-                    {isDownloadingFolder ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5" />
-                    )}
-                    <span className="hidden sm:inline">
-                      {isDownloadingFolder ? "Đang nén…" : "Tải xuống"}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openEditFolderModal(folder)}
-                    aria-label={`Sửa thư mục ${folder.name}`}
-                    className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:scale-105 hover:bg-white/85 hover:shadow-sm"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Sửa</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void openMoveModal({ kind: "folder", item: folder })}
-                    aria-label={`Di chuyển thư mục ${folder.name}`}
-                    className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:scale-105 hover:bg-white/85 hover:shadow-sm"
-                  >
-                    <FolderInput className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Di chuyển</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void openDeleteModal({ kind: "folder", item: folder })}
-                    aria-label={`Xóa thư mục ${folder.name}`}
-                    className="inline-flex items-center gap-1 rounded-full border border-rose-500/20 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 transition-all duration-150 hover:scale-105 hover:bg-rose-500/20 hover:shadow-sm"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Xóa</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadFolder(folder.id, folder.name)}
+                      disabled={isDownloadingFolder}
+                      title="Tải xuống (.zip)"
+                      aria-label={`Tải xuống thư mục ${folder.name} dạng zip`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/80 bg-sky-50/80 text-sky-700 transition-all duration-150 hover:scale-110 hover:bg-sky-100 hover:shadow-sm disabled:opacity-50"
+                    >
+                      {isDownloadingFolder ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditFolderModal(folder)}
+                      title="Đổi tên / Sửa"
+                      aria-label={`Sửa thư mục ${folder.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-900/10 bg-white/65 text-slate-700 transition-all duration-150 hover:scale-110 hover:bg-white/90 hover:shadow-sm"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openMoveModal({ kind: "folder", item: folder })}
+                      title="Di chuyển"
+                      aria-label={`Di chuyển thư mục ${folder.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-900/10 bg-white/65 text-slate-700 transition-all duration-150 hover:scale-110 hover:bg-white/90 hover:shadow-sm"
+                    >
+                      <FolderInput className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openDeleteModal({ kind: "folder", item: folder })}
+                      title="Xóa"
+                      aria-label={`Xóa thư mục ${folder.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-rose-500/20 bg-rose-500/10 text-rose-700 transition-all duration-150 hover:scale-110 hover:bg-rose-500/20 hover:shadow-sm"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <ItemActionMenu
+                    itemKind="folder"
+                    itemName={folder.name}
+                    downloading={isDownloadingFolder}
+                    onDownload={() => void handleDownloadFolder(folder.id, folder.name)}
+                    onEdit={() => openEditFolderModal(folder)}
+                    onMove={() => void openMoveModal({ kind: "folder", item: folder })}
+                    onDelete={() => void openDeleteModal({ kind: "folder", item: folder })}
+                  />
                 </div>
               </article>
             );
           })}
 
-          {/* Files */}
+          {/* Files (List) */}
           {files.map((file) => {
             const Icon = getFileIcon(file.mimeType);
             const isDownloading = downloadingId === file.id;
@@ -1320,7 +1603,7 @@ export function FilesView() {
                 }
                 onDragEnd={handleItemDragEnd}
                 aria-selected={isSelected}
-                className={`group glass-surface flex cursor-grab flex-col gap-3 overflow-hidden rounded-[24px] p-4 transition-all duration-150 active:cursor-grabbing sm:flex-row sm:items-center sm:justify-between ${
+                className={`group glass-surface flex cursor-grab items-center justify-between gap-3 overflow-hidden rounded-[24px] p-4 transition-all duration-150 active:cursor-grabbing ${
                   isSelected
                     ? "bg-sky-50/45 ring-2 ring-sky-500/60 shadow-[0_10px_24px_-8px_rgba(14,165,233,0.22)]"
                     : "hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)]"
@@ -1367,62 +1650,73 @@ export function FilesView() {
                   </div>
                 </div>
 
-                <div
-                  className={`flex shrink-0 items-center justify-end gap-1.5 transition-opacity duration-150 sm:self-center ${
-                    isSelected || isDownloading
-                      ? "sm:opacity-100"
-                      : "sm:pointer-events-none sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => void handleDownload(file)}
-                    disabled={isDownloading}
-                    aria-label={`Tải xuống ${file.name}`}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-sky-200/80 bg-sky-50/80 px-3 py-1.5 text-xs font-medium text-sky-800 transition-all duration-150 hover:scale-105 hover:bg-sky-100 hover:shadow-sm disabled:opacity-50"
+                <div className="flex shrink-0 items-center gap-1.5 self-center">
+                  <div
+                    className={`hidden items-center gap-1.5 transition-opacity duration-150 sm:flex ${
+                      isSelected || isDownloading
+                        ? "opacity-100"
+                        : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+                    }`}
                   >
-                    {isDownloading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5" />
-                    )}
-                    <span className="hidden sm:inline">
-                      {isDownloading ? "Đang tải…" : "Tải xuống"}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingFile(file)}
-                    aria-label={`Sửa tệp ${file.name}`}
-                    className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:scale-105 hover:bg-white/85 hover:shadow-sm"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Sửa</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void openMoveModal({ kind: "file", item: file })}
-                    aria-label={`Di chuyển tệp ${file.name}`}
-                    className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:scale-105 hover:bg-white/85 hover:shadow-sm"
-                  >
-                    <FolderInput className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Di chuyển</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void openDeleteModal({ kind: "file", item: file })}
-                    aria-label={`Xóa tệp ${file.name}`}
-                    className="inline-flex items-center gap-1 rounded-full border border-rose-500/20 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 transition-all duration-150 hover:scale-105 hover:bg-rose-500/20 hover:shadow-sm"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Xóa</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownload(file)}
+                      disabled={isDownloading}
+                      title="Tải xuống"
+                      aria-label={`Tải xuống ${file.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-sky-200/80 bg-sky-50/80 text-sky-700 transition-all duration-150 hover:scale-110 hover:bg-sky-100 hover:shadow-sm disabled:opacity-50"
+                    >
+                      {isDownloading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingFile(file)}
+                      title="Sửa thông tin"
+                      aria-label={`Sửa tệp ${file.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-900/10 bg-white/65 text-slate-700 transition-all duration-150 hover:scale-110 hover:bg-white/90 hover:shadow-sm"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openMoveModal({ kind: "file", item: file })}
+                      title="Di chuyển"
+                      aria-label={`Di chuyển tệp ${file.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-900/10 bg-white/65 text-slate-700 transition-all duration-150 hover:scale-110 hover:bg-white/90 hover:shadow-sm"
+                    >
+                      <FolderInput className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openDeleteModal({ kind: "file", item: file })}
+                      title="Xóa"
+                      aria-label={`Xóa tệp ${file.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-rose-500/20 bg-rose-500/10 text-rose-700 transition-all duration-150 hover:scale-110 hover:bg-rose-500/20 hover:shadow-sm"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <ItemActionMenu
+                    itemKind="file"
+                    itemName={file.name}
+                    downloading={isDownloading}
+                    onDownload={() => void handleDownload(file)}
+                    onEdit={() => setEditingFile(file)}
+                    onMove={() => void openMoveModal({ kind: "file", item: file })}
+                    onDelete={() => void openDeleteModal({ kind: "file", item: file })}
+                  />
                 </div>
               </article>
             );
           })}
         </div>
       )}
+      </div>
 
       {/* Modals */}
       <FolderModal

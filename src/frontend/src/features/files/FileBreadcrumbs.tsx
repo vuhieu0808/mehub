@@ -8,6 +8,8 @@ import {
   FolderPlus,
   FolderUp,
   Home,
+  LayoutGrid,
+  List,
   MoreHorizontal,
   Pencil,
   Upload,
@@ -15,9 +17,13 @@ import {
 import { useAnimatedPresence } from "../../components/Motion";
 import type { BreadcrumbItem } from "../../lib/types";
 
+export type FileViewMode = "list" | "grid";
+
 interface FileBreadcrumbsProps {
   breadcrumbs: BreadcrumbItem[];
   currentFolderId: string | null;
+  viewMode: FileViewMode;
+  onViewModeChange: (mode: FileViewMode) => void;
   dropTargetKey: string | null;
   uploading?: boolean;
   downloadingCurrentFolder?: boolean;
@@ -44,6 +50,8 @@ type OpenMenuKind = "hidden" | "home" | "current" | null;
 export function FileBreadcrumbs({
   breadcrumbs,
   currentFolderId,
+  viewMode,
+  onViewModeChange,
   dropTargetKey,
   uploading = false,
   downloadingCurrentFolder = false,
@@ -174,8 +182,9 @@ export function FileBreadcrumbs({
     <>
       <nav
         aria-label="Đường dẫn thư mục"
-        className="glass-surface flex items-center gap-1 overflow-x-auto rounded-[20px] px-3.5 py-2 text-sm whitespace-nowrap"
+        className="glass-surface flex items-center justify-between gap-2 rounded-[20px] px-3.5 py-2 text-sm"
       >
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap">
         <button
           ref={homeTriggerRef}
           type="button"
@@ -306,6 +315,42 @@ export function FileBreadcrumbs({
             </span>
           );
         })}
+        </div>
+
+        <div
+          role="group"
+          aria-label="Chế độ hiển thị"
+          className="flex shrink-0 items-center gap-1 rounded-full border border-slate-900/10 bg-white/45 p-0.5"
+        >
+          <button
+            type="button"
+            onClick={() => onViewModeChange("list")}
+            aria-label="Hiển thị dạng danh sách"
+            aria-pressed={viewMode === "list"}
+            title="Danh sách"
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-all duration-150 ${
+              viewMode === "list"
+                ? "glass-pill-active text-sky-700"
+                : "text-slate-500 hover:bg-white/55 hover:text-slate-900"
+            }`}
+          >
+            <List className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onViewModeChange("grid")}
+            aria-label="Hiển thị dạng lưới"
+            aria-pressed={viewMode === "grid"}
+            title="Lưới"
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-all duration-150 ${
+              viewMode === "grid"
+                ? "glass-pill-active text-sky-700"
+                : "text-slate-500 hover:bg-white/55 hover:text-slate-900"
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </nav>
 
       {shouldRender &&
