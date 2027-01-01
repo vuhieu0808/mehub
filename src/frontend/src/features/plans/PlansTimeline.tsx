@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState, type DragEvent } from "react";
 import { AlertCircle, Plus } from "lucide-react";
 import type { PlanItem } from "../../lib/types";
 import {
@@ -30,6 +30,11 @@ function getRelativeDayLabel(date: Date, todayKey: string, tomorrowKey: string):
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}`;
 }
 
+interface DragState {
+  plan: PlanItem;
+  sourceKey: string;
+}
+
 export function PlansTimeline({
   year,
   monthIndex,
@@ -42,6 +47,51 @@ export function PlansTimeline({
   onDelete,
   onQuickAdd,
 }: PlansTimelineProps) {
+  const [dragState, setDragState] = useState<DragState | null>(null);
+  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+
+  function handleCardDragStart(
+    e: DragEvent<HTMLElement>,
+    plan: PlanItem,
+    sourceKey: string
+  ) {
+    e.stopPropagation();
+    e.dataTransfer.setData("text/plain", plan.id);
+    e.dataTransfer.effectAllowed = "move";
+    setDragState({ plan, sourceKey });
+    setDragOverKey(sourceKey);
+  }
+
+  function handleCardDragEnd() {
+    setDragState(null);
+    setDragOverKey(null);
+  }
+
+  function handleRowDragOver(e: DragEvent<HTMLDivElement>, rowKey: string) {
+    if (!dragState) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (dragOverKey !== rowKey) {
+      setDragOverKey(rowKey);
+    }
+  }
+
+  function handleRowDragLeave(e: DragEvent<HTMLDivElement>, rowKey: string) {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null) && dragOverKey === rowKey) {
+      setDragOverKey(null);
+    }
+  }
+
+  function handleRowDrop(e: DragEvent<HTMLDivElement>, rowKey: string) {
+    if (!dragState) return;
+    e.preventDefault();
+    const { plan, sourceKey } = dragState;
+    setDragState(null);
+    setDragOverKey(null);
+    if (rowKey !== sourceKey) {
+      onMoveToDate(plan, rowKey);
+    }
+  }
   const { overdueItems, dayRows } = useMemo(() => {
     const now = new Date();
     const todayKey = toLocalDateKey(now);
@@ -164,52 +214,66 @@ export function PlansTimeline({
       )}
 
       <div className="divide-y divide-slate-900/10">
-        {visibleRows.map((row) => (
-          <div
-            key={row.key}
-            className="flex flex-col gap-3 px-4 py-5 sm:flex-row sm:items-start sm:gap-6 sm:px-5"
-          >
-            {/* Left date rail */}
-            <div className="flex shrink-0 items-center justify-between sm:w-[118px] sm:flex-col sm:items-start sm:justify-start">
-              <div>
-                <p className="text-xs font-semibold text-slate-900">{row.label}</p>
-                <p className="mt-0.5 text-4xl font-bold leading-none tracking-tight text-slate-900">
-                  {row.dayNumber}
-                </p>
-                <p className="mt-1 text-[11px] text-slate-600">{row.monthYearLabel}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onQuickAdd(row.key)}
-                className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium text-slate-800 transition-all duration-150 hover:-translate-y-px hover:shadow-md sm:mt-2.5"
-              >
-                <Plus className="h-3 w-3" />
-                <span>Thêm</span>
-              </button>
-            </div>
-
-            {/* Right items list */}
-            <div className="min-w-0 flex-1 sm:pt-1">
-              {row.items.length === 0 ? (
-                <p className="text-sm text-slate-500">Không có lời nhắc</p>
-              ) : (
-                <div className="space-y-2">
-                  {row.items.map((plan) => (
-                    <PlanCard
-                      key={plan.id}
-                      plan={plan}
-                      onToggleDone={onToggleDone}
-                      onToggleStar={onToggleStar}
-                      onMoveToDate={onMoveToDate}
-                      onEdit={onEdit}
-                      onDelete={onDelete}
-                    />
-                  ))}
+        {visibleRows.map((row) => {
+          const isDropTarget = Boolean(
+            dragState && dragOverKey === row.key && dragState.sourceKey !== row.key
+          );
+          return (
+            <div
+              key={row.key}
+              onDragOver={(e) => handleRowDragOver(e, row.key)}
+              onDragLeave={(e) => handleRowDragLeave(e, row.key)}
+              onDrop={(e) => handleRowDrop(e, row.key)}
+              className={`flex flex-col gap-3 px-4 py-5 transition-colors duration-150 sm:flex-row sm:items-start sm:gap-6 sm:px-5 ${
+                isDropTarget ? "bg-sky-500/12 ring-2 ring-inset ring-sky-500/75" : ""
+              }`}
+            >
+              {/* Left date rail */}
+              <div className="flex shrink-0 items-center justify-between sm:w-[118px] sm:flex-col sm:items-start sm:justify-start">
+                <div>
+                  <p className="text-xs font-semibold text-slate-900">{row.label}</p>
+                  <p className="mt-0.5 text-4xl font-bold leading-none tracking-tight text-slate-900">
+                    {row.dayNumber}
+                  </p>
+                  <p className="mt-1 text-[11px] text-slate-600">{row.monthYearLabel}</p>
                 </div>
-              )}
+                <button
+                  type="button"
+                  onClick={() => onQuickAdd(row.key)}
+                  className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium text-slate-800 transition-all duration-150 hover:-translate-y-px hover:shadow-md sm:mt-2.5"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Thêm</span>
+                </button>
+              </div>
+
+              {/* Right items list */}
+              <div className="min-w-0 flex-1 sm:pt-1">
+                {row.items.length === 0 ? (
+                  <p className="text-sm text-slate-500">Không có lời nhắc</p>
+                ) : (
+                  <div className="space-y-2">
+                    {row.items.map((plan) => (
+                      <PlanCard
+                        key={plan.id}
+                        plan={plan}
+                        draggable
+                        isDragging={dragState?.plan.id === plan.id}
+                        onDragStart={(e) => handleCardDragStart(e, plan, row.key)}
+                        onDragEnd={handleCardDragEnd}
+                        onToggleDone={onToggleDone}
+                        onToggleStar={onToggleStar}
+                        onMoveToDate={onMoveToDate}
+                        onEdit={onEdit}
+                        onDelete={onDelete}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
