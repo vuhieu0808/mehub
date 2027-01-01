@@ -151,6 +151,7 @@ export function FilesView() {
     try {
       const data = await apiFetch<{ tags: string[] }>("/api/files/tags");
       setAvailableTags(data.tags);
+      setTagFilter((prev) => (prev && !data.tags.includes(prev) ? "" : prev));
     } catch {
       // Tag list is auxiliary; ignore transient errors so main view stays usable.
     }

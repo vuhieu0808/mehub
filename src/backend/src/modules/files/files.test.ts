@@ -115,7 +115,7 @@ function createFilesDb(initialFolders: any[] = []): DbClient {
         if (u) u.drive_folder_id = params[0];
         return { rows: [] as T[], rowCount: u ? 1 : 0 };
       }
-      if (sql.startsWith("select distinct t as tag")) {
+      if (sql.startsWith("select t as tag")) {
         const userId = params[0];
         const tagSet = new Set<string>();
         for (const f of folders) {
@@ -855,6 +855,16 @@ describe("files API", () => {
     });
     expect(patchOther.statusCode).toBe(404);
     expect(patchOther.json().error).toBe("NOT_FOUND");
+
+    // PATCH whitespace-only name -> 400
+    const patchBlankName = await app.inject({
+      method: "PATCH",
+      url: `/api/files/${fileId}`,
+      headers: { authorization: `Bearer ${tokenA}` },
+      payload: { name: "   " },
+    });
+    expect(patchBlankName.statusCode).toBe(400);
+    expect(patchBlankName.json().error).toBe("INVALID_INPUT");
 
     // PATCH to missing folder -> 404
     const patchBadFolder = await app.inject({

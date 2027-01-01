@@ -25,7 +25,7 @@ const initUploadSchema = z.object({
 });
 
 const patchFileSchema = z.object({
-  name: z.string().min(1).max(255).optional(),
+  name: z.string().trim().min(1).max(255).optional(),
   description: z.string().nullable().optional(),
   tags: tagsSchema,
   folderId: z.string().uuid().nullable().optional(),
@@ -106,7 +106,7 @@ export function registerFileRoutes(
   app.get("/api/files/tags", { preHandler: requireAuth }, async (request) => {
     const userId = request.authUser!.id;
     const res = await db.query<{ tag: string }>(
-      `SELECT DISTINCT t AS tag
+      `SELECT t AS tag
        FROM (
          SELECT unnest(tags) AS t FROM folders WHERE user_id = $1
          UNION
