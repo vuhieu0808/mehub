@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertCircle,
   ArrowRight,
@@ -172,7 +173,7 @@ export function PlanCard({
 
         {/* Unified Star + Arrow action buttons matching Reminder sidebar */}
         {!isDone && (
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-0.5 self-center">
             {onToggleStar && (
               <button
                 type="button"
@@ -200,15 +201,16 @@ export function PlanCard({
         )}
       </article>
 
-      {renderedMenu && (
-        <div
-          ref={menuRef}
-          style={{ top: renderedMenu.top, left: renderedMenu.left }}
-          className={`glass-popover fixed z-50 w-[236px] rounded-2xl p-1.5 ${
-            menuExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
-          }`}
-          onClick={(e) => e.stopPropagation()}
-        >
+      {renderedMenu &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={{ top: renderedMenu.top, left: renderedMenu.left }}
+            className={`glass-popover fixed z-50 w-[236px] rounded-2xl p-1.5 ${
+              menuExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
           {renderedMenu.pickingDate ? (
             <div className="p-1">
               <div className="mb-1 flex items-center justify-between px-1">
@@ -308,7 +310,8 @@ export function PlanCard({
               </button>
             </div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
