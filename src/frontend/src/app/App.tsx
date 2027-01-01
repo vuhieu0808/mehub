@@ -5,9 +5,9 @@ import {
   Link2,
   Loader2,
   LogOut,
+  NotebookPen,
   Pause,
   Play,
-  StickyNote,
   User as UserIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -43,16 +43,16 @@ const TABS: TabItem[] = [
     icon: CalendarDays,
   },
   {
+    key: "notes",
+    label: "Quick note",
+    description: "Tạo, ghim và tìm kiếm ghi chú cá nhân nhanh chóng.",
+    icon: NotebookPen,
+  },
+  {
     key: "files",
     label: "Tệp tin",
     description: "Quản lý và tải lên tệp tin được đồng bộ trên Google Drive.",
     icon: FolderOpen,
-  },
-  {
-    key: "notes",
-    label: "Ghi chú",
-    description: "Tạo, ghim và tìm kiếm ghi chú cá nhân nhanh chóng.",
-    icon: StickyNote,
   },
   {
     key: "links",
