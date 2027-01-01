@@ -276,6 +276,7 @@ export function NoteEditorPane({
 
       <div className="mt-3 space-y-2.5 border-t border-slate-900/8 pt-3">
         <NotePlanActions
+          noteId={note.id}
           title={title}
           content={content}
           isPinned={isPinned}

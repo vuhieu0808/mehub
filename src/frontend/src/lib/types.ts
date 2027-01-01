@@ -51,6 +51,7 @@ export interface PlanItem {
   endAt: string | null;
   dueAt: string | null;
   tags: string[];
+  noteId?: string | null;
   createdAt: string;
   updatedAt: string;
 }

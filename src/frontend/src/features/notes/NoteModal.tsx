@@ -228,15 +228,18 @@ export function NoteModal({
           </div>
         )}
 
-        <div className="border-t border-slate-900/8 pt-3">
-          <NotePlanActions
-            title={title}
-            content={content}
-            isPinned={isPinned}
-            disabled={saving}
-            onError={(msg) => setLocalError(msg)}
-          />
-        </div>
+        {initialNote && (
+          <div className="border-t border-slate-900/8 pt-3">
+            <NotePlanActions
+              noteId={initialNote.id}
+              title={title}
+              content={content}
+              isPinned={isPinned}
+              disabled={saving}
+              onError={(msg) => setLocalError(msg)}
+            />
+          </div>
+        )}
 
         <div className="flex justify-end gap-2 pt-1">
           <button

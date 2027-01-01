@@ -24,6 +24,7 @@ const createPlanSchema = z.object({
   endAt: isoDateSchema.nullable().optional(),
   dueAt: isoDateSchema.nullable().optional(),
   tags: tagsSchema,
+  noteId: z.string().uuid().nullable().optional(),
 });
 
 const patchPlanSchema = createPlanSchema.partial();
@@ -41,6 +42,7 @@ const listPlansQuerySchema = z.object({
   priority: z.string().optional(),
   status: z.enum(["todo", "in_progress", "done", "active"]).optional(),
   tag: z.string().optional(),
+  noteId: z.string().uuid().optional(),
   q: z.string().optional(),
 });
 
@@ -56,6 +58,7 @@ interface PlanRow {
   end_at: string | Date | null;
   due_at: string | Date | null;
   tags: string[] | null;
+  note_id?: string | null;
   created_at: string | Date;
   updated_at: string | Date;
 }
@@ -80,6 +83,7 @@ function mapPlan(row: PlanRow) {
     endAt: toIso(row.end_at),
     dueAt: toIso(row.due_at),
     tags: row.tags ?? [],
+    noteId: row.note_id ?? null,
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
   };
@@ -153,6 +157,10 @@ export function registerPlanRoutes(
     if (query.tag?.trim()) {
       params.push(query.tag.trim());
       conditions.push(`$${params.length} = ANY(tags)`);
+    }
+    if (query.noteId) {
+      params.push(query.noteId);
+      conditions.push(`note_id = $${params.length}`);
     }
     if (query.q?.trim()) {
       params.push(`%${query.q.trim()}%`);
@@ -237,8 +245,8 @@ export function registerPlanRoutes(
       return reply.code(400).send({ error: "INVALID_INPUT", message: normalized.message });
     }
     const res = await db.query<PlanRow>(
-      `INSERT INTO plans (user_id, kind, title, description, priority, status, all_day, start_at, end_at, due_at, tags)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      `INSERT INTO plans (user_id, kind, title, description, priority, status, all_day, start_at, end_at, due_at, tags, note_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING *`,
       [
         request.authUser!.id,
@@ -252,6 +260,7 @@ export function registerPlanRoutes(
         normalized.endAt,
         normalized.dueAt,
         parsed.data.tags,
+        parsed.data.noteId ?? null,
       ]
     );
     return reply.code(201).send({ plan: mapPlan(res.rows[0]) });

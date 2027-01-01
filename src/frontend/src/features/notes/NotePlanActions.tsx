@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { BadgeCheck, CalendarDays, Check, Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BadgeCheck, CalendarDays, Check, Loader2, X } from "lucide-react";
 import { apiFetch } from "../../lib/api";
 import type { PlanGroup, PlanItem } from "../../lib/types";
 
 interface NotePlanActionsProps {
+  noteId: string;
   title: string;
   content: string;
   isPinned: boolean;
@@ -13,33 +14,80 @@ interface NotePlanActionsProps {
 
 type ActionKind = "backlog" | "today";
 
+function isSameLocalDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
 export function NotePlanActions({
+  noteId,
   title,
   content,
   isPinned,
   disabled = false,
   onError,
 }: NotePlanActionsProps) {
+  const [loadingLinks, setLoadingLinks] = useState(true);
+  const [backlogPlan, setBacklogPlan] = useState<PlanItem | null>(null);
+  const [todayPlan, setTodayPlan] = useState<PlanItem | null>(null);
   const [busy, setBusy] = useState<ActionKind | null>(null);
-  const [done, setDone] = useState<ActionKind | null>(null);
-  const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    };
-  }, []);
+    const controller = new AbortController();
+    setLoadingLinks(true);
+    setBacklogPlan(null);
+    setTodayPlan(null);
 
-  async function sendToPlan(kind: ActionKind) {
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
-      onError?.("Vui lòng nhập tiêu đề trước khi thêm vào Kế hoạch.");
-      return;
-    }
+    apiFetch<{ plans: PlanItem[] }>(
+      `/api/plans?noteId=${encodeURIComponent(noteId)}&includeUnscheduled=true&includeOverdue=true`,
+      { signal: controller.signal }
+    )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const now = new Date();
+        const foundBacklog =
+          res.plans.find((p) => p.kind === "task" && !p.dueAt) ?? null;
+        const foundToday =
+          res.plans.find(
+            (p) =>
+              p.kind === "task" &&
+              Boolean(p.dueAt) &&
+              isSameLocalDay(new Date(p.dueAt!), now)
+          ) ?? null;
+        setBacklogPlan(foundBacklog);
+        setTodayPlan(foundToday);
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingLinks(false);
+      });
 
+    return () => controller.abort();
+  }, [noteId]);
+
+  async function togglePlan(kind: ActionKind) {
+    const existing = kind === "backlog" ? backlogPlan : todayPlan;
     setBusy(kind);
-    setDone(null);
+
     try {
+      if (existing) {
+        await apiFetch<void>(`/api/plans/${existing.id}`, { method: "DELETE" });
+        if (kind === "backlog") setBacklogPlan(null);
+        else setTodayPlan(null);
+        return;
+      }
+
+      const trimmedTitle = title.trim();
+      if (!trimmedTitle) {
+        onError?.("Vui lòng nhập tiêu đề trước khi thêm vào Kế hoạch.");
+        return;
+      }
+
       let tags: string[] = [];
       if (kind === "backlog") {
         try {
@@ -63,7 +111,7 @@ export function NotePlanActions({
         0
       ).toISOString();
 
-      await apiFetch<{ plan: PlanItem }>("/api/plans", {
+      const res = await apiFetch<{ plan: PlanItem }>("/api/plans", {
         method: "POST",
         body: JSON.stringify({
           kind: "task",
@@ -74,58 +122,100 @@ export function NotePlanActions({
           allDay: true,
           dueAt: kind === "today" ? todayIso : null,
           tags,
+          noteId,
         }),
       });
 
-      setDone(kind);
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(() => setDone(null), 2500);
+      if (kind === "backlog") setBacklogPlan(res.plan);
+      else setTodayPlan(res.plan);
     } catch {
-      onError?.("Không thể thêm ghi chú vào Kế hoạch. Vui lòng thử lại.");
+      onError?.(
+        existing
+          ? "Không thể xóa mục khỏi Kế hoạch. Vui lòng thử lại."
+          : "Không thể thêm ghi chú vào Kế hoạch. Vui lòng thử lại."
+      );
     } finally {
       setBusy(null);
     }
   }
 
+  const isDisabled = disabled || loadingLinks || busy !== null;
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button
         type="button"
-        disabled={disabled || busy !== null}
-        onClick={() => void sendToPlan("backlog")}
-        className={`glass-control inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-all duration-150 hover:-translate-y-px hover:shadow-md disabled:opacity-55 ${
-          done === "backlog" ? "text-emerald-700" : "text-slate-800"
+        disabled={isDisabled}
+        onClick={() => void togglePlan("backlog")}
+        title={
+          backlogPlan
+            ? "Bấm để xóa khỏi kho công việc"
+            : "Thêm ghi chú vào kho công việc"
+        }
+        aria-pressed={Boolean(backlogPlan)}
+        className={`group/act inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all duration-150 hover:-translate-y-px hover:shadow-md disabled:opacity-55 ${
+          backlogPlan
+            ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-800 hover:bg-rose-500/15 hover:text-rose-700"
+            : "glass-control border-white/75 text-slate-800"
         }`}
       >
         {busy === "backlog" ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-600" />
-        ) : done === "backlog" ? (
-          <Check className="h-3.5 w-3.5 text-emerald-600" />
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : backlogPlan ? (
+          <>
+            <Check className="h-3.5 w-3.5 group-hover/act:hidden" />
+            <X className="hidden h-3.5 w-3.5 group-hover/act:inline" />
+          </>
         ) : (
           <BadgeCheck className="h-3.5 w-3.5 fill-slate-900 text-white" />
         )}
         <span>
-          {done === "backlog" ? "Đã thêm vào kho công việc" : "Thêm vào kho công việc"}
+          {backlogPlan ? (
+            <>
+              <span className="group-hover/act:hidden">Đã thêm kho công việc</span>
+              <span className="hidden group-hover/act:inline">Xóa khỏi kho công việc</span>
+            </>
+          ) : (
+            "Thêm vào kho công việc"
+          )}
         </span>
       </button>
 
       <button
         type="button"
-        disabled={disabled || busy !== null}
-        onClick={() => void sendToPlan("today")}
-        className={`glass-control inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-all duration-150 hover:-translate-y-px hover:shadow-md disabled:opacity-55 ${
-          done === "today" ? "text-emerald-700" : "text-slate-800"
+        disabled={isDisabled}
+        onClick={() => void togglePlan("today")}
+        title={
+          todayPlan
+            ? "Bấm để xóa khỏi lịch hôm nay"
+            : "Thêm ghi chú vào lịch hôm nay"
+        }
+        aria-pressed={Boolean(todayPlan)}
+        className={`group/act inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all duration-150 hover:-translate-y-px hover:shadow-md disabled:opacity-55 ${
+          todayPlan
+            ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-800 hover:bg-rose-500/15 hover:text-rose-700"
+            : "glass-control border-white/75 text-slate-800"
         }`}
       >
         {busy === "today" ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-600" />
-        ) : done === "today" ? (
-          <Check className="h-3.5 w-3.5 text-emerald-600" />
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : todayPlan ? (
+          <>
+            <Check className="h-3.5 w-3.5 group-hover/act:hidden" />
+            <X className="hidden h-3.5 w-3.5 group-hover/act:inline" />
+          </>
         ) : (
           <CalendarDays className="h-3.5 w-3.5 text-slate-800" />
         )}
         <span>
-          {done === "today" ? "Đã thêm vào lịch hôm nay" : "Thêm vào lịch hôm nay"}
+          {todayPlan ? (
+            <>
+              <span className="group-hover/act:hidden">Đã thêm lịch hôm nay</span>
+              <span className="hidden group-hover/act:inline">Xóa khỏi lịch hôm nay</span>
+            </>
+          ) : (
+            "Thêm vào lịch hôm nay"
+          )}
         </span>
       </button>
     </div>

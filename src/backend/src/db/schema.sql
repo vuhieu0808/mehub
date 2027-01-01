@@ -70,6 +70,9 @@ CREATE INDEX IF NOT EXISTS idx_plans_user_id ON plans(user_id);
 CREATE INDEX IF NOT EXISTS idx_plans_user_start ON plans(user_id, start_at);
 CREATE INDEX IF NOT EXISTS idx_plans_user_due ON plans(user_id, due_at);
 
+ALTER TABLE plans ADD COLUMN IF NOT EXISTS note_id UUID REFERENCES notes(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_plans_note_id ON plans(user_id, note_id) WHERE note_id IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS plan_groups (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
