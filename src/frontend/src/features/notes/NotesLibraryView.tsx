@@ -301,7 +301,7 @@ export function NotesLibraryView({
             className="glass-control inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold text-slate-800 transition-all duration-150 hover:-translate-y-px hover:shadow-md"
           >
             <Plus className="h-3 w-3" />
-            <span>thêm ghi chú</span>
+            <span>Thêm ghi chú</span>
           </button>
         </div>
 
@@ -321,10 +321,8 @@ export function NotesLibraryView({
                     onSelectNote(note.id);
                     setMobileStep("editor");
                   }}
-                  className={`w-full rounded-2xl border p-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] ${
-                    active
-                      ? "border-white/95 bg-white/85 shadow-sm"
-                      : "border-white/75 bg-white/60"
+                  className={`glass-surface w-full rounded-2xl p-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] ${
+                    active ? "ring-2 ring-slate-900/20" : ""
                   }`}
                 >
                   <div className="flex items-center gap-1.5">

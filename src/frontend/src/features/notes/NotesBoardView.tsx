@@ -286,7 +286,7 @@ export function NotesBoardView({
                     className="hidden shrink-0 animate-rise-in items-center gap-0.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold text-slate-700 transition hover:bg-white/75 hover:text-slate-900 group-hover/col:inline-flex group-focus-within/col:inline-flex"
                   >
                     <Plus className="h-3 w-3 shrink-0" />
-                    <span>thêm note</span>
+                    <span>Thêm note</span>
                   </button>
 
                   {col.group && (

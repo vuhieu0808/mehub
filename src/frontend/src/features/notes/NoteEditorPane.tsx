@@ -117,7 +117,7 @@ export function NoteEditorPane({
     return (
       <div className="glass-surface flex h-full min-h-[320px] items-center justify-center rounded-[28px] p-8 text-center">
         <p className="text-sm text-slate-500">
-          Chọn một ghi chú ở cột giữa hoặc nhấn <strong>+ thêm ghi chú</strong> để bắt đầu.
+          Chọn một ghi chú ở cột giữa hoặc nhấn <strong>+ Thêm ghi chú</strong> để bắt đầu.
         </p>
       </div>
     );
