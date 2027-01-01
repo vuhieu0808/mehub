@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Loader2, Pin, Save, Trash2 } from "lucide-react";
 import type { NoteGroup, NoteItem } from "../../lib/types";
+import { NoteGroupSelect } from "./NoteGroupSelect";
 import type { NoteFormPayload } from "./NoteModal";
 import { buildNoteTags, parseExtraTags } from "./noteUtils";
 
@@ -137,24 +138,17 @@ export function NoteEditorPane({
               <ArrowLeft className="h-4 w-4" />
             </button>
           )}
-          <select
+          <NoteGroupSelect
             value={groupName}
-            onChange={(e) => {
-              const next = e.target.value;
+            groups={groups}
+            onChange={(next) => {
               setGroupName(next);
               clearTimer();
               void persistNow(note.id, title, content, next, extraTagsInput, isPinned);
             }}
-            aria-label="Chuyển nhóm ghi chú"
-            className="glass-control h-8 rounded-full px-3 text-xs font-semibold text-slate-800"
-          >
-            <option value="">Chưa phân nhóm</option>
-            {groups.map((g) => (
-              <option key={g.id} value={g.name}>
-                {g.name}
-              </option>
-            ))}
-          </select>
+            variant="pill"
+            ariaLabel="Chuyển nhóm ghi chú"
+          />
 
           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
             {saveState === "saving" && (

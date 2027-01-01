@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Loader2, Pin, Trash2, X } from "lucide-react";
 import { useAnimatedPresence } from "../../components/Motion";
 import type { NoteGroup, NoteItem } from "../../lib/types";
+import { NoteGroupSelect } from "./NoteGroupSelect";
 import { buildNoteTags, parseExtraTags } from "./noteUtils";
 
 export interface NoteFormPayload {
@@ -150,20 +151,14 @@ export function NoteModal({
         />
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <select
+          <NoteGroupSelect
             value={groupName}
-            onChange={(e) => setGroupName(e.target.value)}
+            groups={groups}
+            onChange={setGroupName}
             disabled={saving}
-            aria-label="Chọn nhóm ghi chú"
-            className="glass-control rounded-2xl px-3.5 py-2 text-xs font-medium text-slate-800"
-          >
-            <option value="">Chưa phân nhóm</option>
-            {groups.map((g) => (
-              <option key={g.id} value={g.name}>
-                {g.name}
-              </option>
-            ))}
-          </select>
+            variant="field"
+            ariaLabel="Chọn nhóm ghi chú"
+          />
 
           <input
             type="text"

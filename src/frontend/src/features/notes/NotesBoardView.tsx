@@ -274,7 +274,7 @@ export function NotesBoardView({
                     </h2>
                   )}
 
-                  <span className="shrink-0 rounded-full bg-slate-900/6 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                  <span className="shrink-0 rounded-full bg-slate-900/6 px-2 py-0.5 text-[11px] font-semibold text-slate-600 group-hover/col:hidden group-focus-within/col:hidden">
                     {col.items.length}
                   </span>
 
@@ -283,9 +283,10 @@ export function NotesBoardView({
                     onClick={() => onCreateNoteInGroup(col.group ? col.group.name : null)}
                     title={`Thêm ghi chú vào ${col.name}`}
                     aria-label={`Thêm ghi chú vào ${col.name}`}
-                    className="inline-flex h-6 w-6 shrink-0 translate-y-0.5 items-center justify-center rounded-full text-slate-600 opacity-0 transition-all duration-150 hover:scale-110 hover:bg-white/75 hover:text-slate-900 group-hover/col:translate-y-0 group-hover/col:opacity-100 focus:opacity-100"
+                    className="hidden shrink-0 animate-rise-in items-center gap-0.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold text-slate-700 transition hover:bg-white/75 hover:text-slate-900 group-hover/col:inline-flex group-focus-within/col:inline-flex"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3 w-3 shrink-0" />
+                    <span>thêm note</span>
                   </button>
 
                   {col.group && (
