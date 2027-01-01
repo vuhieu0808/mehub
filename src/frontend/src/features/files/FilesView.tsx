@@ -116,7 +116,10 @@ export function FilesView() {
 
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadingFolderId, setDownloadingFolderId] = useState<string | null>(null);
-  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [selectedItem, setSelectedItem] = useState<{
+    kind: "folder" | "file";
+    id: string;
+  } | null>(null);
 
   // Folder create/edit modal state
   const [folderModalOpen, setFolderModalOpen] = useState(false);
@@ -161,6 +164,25 @@ export function FilesView() {
     }, 250);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
+
+  useEffect(() => {
+    if (!selectedItem) return;
+    function onDocMouseDown(e: MouseEvent) {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest("[data-file-card]") ||
+        target.closest("[role='dialog']") ||
+        target.closest("[role='menu']") ||
+        target.closest("[role='listbox']")
+      ) {
+        return;
+      }
+      setSelectedItem(null);
+    }
+    document.addEventListener("mousedown", onDocMouseDown);
+    return () => document.removeEventListener("mousedown", onDocMouseDown);
+  }, [selectedItem]);
 
   const loadTags = useCallback(async () => {
     try {
@@ -249,7 +271,7 @@ export function FilesView() {
   }
 
   function handleNavigateFolder(folderId: string | null) {
-    setSelectedFolderId(null);
+    setSelectedItem(null);
     setCurrentFolderId(folderId);
     setActionError(null);
     if (isSearch || activeQuery || typeFilter !== "all" || tagFilter) {
@@ -1129,7 +1151,8 @@ export function FilesView() {
           {folders.map((folder) => {
             const dropKey = `folder-${folder.id}`;
             const isDropActive = dropTargetKey === dropKey;
-            const isSelected = selectedFolderId === folder.id;
+            const isSelected =
+              selectedItem?.kind === "folder" && selectedItem.id === folder.id;
             const isDownloadingFolder = downloadingFolderId === folder.id;
             const isBeingDragged =
               draggedItem?.kind === "folder" && draggedItem.id === folder.id;
@@ -1137,6 +1160,7 @@ export function FilesView() {
             return (
               <article
                 key={dropKey}
+                data-file-card="folder"
                 draggable={!uploading && !deleting}
                 onDragStart={(e) =>
                   handleItemDragStart(e, {
@@ -1169,10 +1193,10 @@ export function FilesView() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (selectedFolderId === folder.id) {
+                    if (isSelected) {
                       handleNavigateFolder(folder.id);
                     } else {
-                      setSelectedFolderId(folder.id);
+                      setSelectedItem({ kind: "folder", id: folder.id });
                     }
                   }}
                   onDoubleClick={() => handleNavigateFolder(folder.id)}
@@ -1273,13 +1297,20 @@ export function FilesView() {
           {files.map((file) => {
             const Icon = getFileIcon(file.mimeType);
             const isDownloading = downloadingId === file.id;
+            const isSelected =
+              selectedItem?.kind === "file" && selectedItem.id === file.id;
             const isBeingDragged =
               draggedItem?.kind === "file" && draggedItem.id === file.id;
 
             return (
               <article
                 key={file.id}
+                data-file-card="file"
                 draggable={!uploading && !deleting && !isDownloading}
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest("button")) return;
+                  setSelectedItem({ kind: "file", id: file.id });
+                }}
                 onDragStart={(e) =>
                   handleItemDragStart(e, {
                     kind: "file",
@@ -1288,9 +1319,12 @@ export function FilesView() {
                   })
                 }
                 onDragEnd={handleItemDragEnd}
-                className={`group glass-surface flex cursor-grab flex-col gap-3 overflow-hidden rounded-[24px] p-4 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] active:cursor-grabbing sm:flex-row sm:items-center sm:justify-between ${
-                  isBeingDragged ? "opacity-55" : ""
-                }`}
+                aria-selected={isSelected}
+                className={`group glass-surface flex cursor-grab flex-col gap-3 overflow-hidden rounded-[24px] p-4 transition-all duration-150 active:cursor-grabbing sm:flex-row sm:items-center sm:justify-between ${
+                  isSelected
+                    ? "bg-sky-50/45 ring-2 ring-sky-500/60 shadow-[0_10px_24px_-8px_rgba(14,165,233,0.22)]"
+                    : "hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)]"
+                } ${isBeingDragged ? "opacity-55" : ""}`}
               >
                 <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white/60 bg-sky-500/15 text-sky-700">
@@ -1335,7 +1369,7 @@ export function FilesView() {
 
                 <div
                   className={`flex shrink-0 items-center justify-end gap-1.5 transition-opacity duration-150 sm:self-center ${
-                    isDownloading
+                    isSelected || isDownloading
                       ? "sm:opacity-100"
                       : "sm:pointer-events-none sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100"
                   }`}
