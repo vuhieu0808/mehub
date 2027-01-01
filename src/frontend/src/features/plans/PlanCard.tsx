@@ -8,6 +8,7 @@ import {
   Check,
   Clock,
   History,
+  Repeat,
   Star,
   Trash2,
   Undo2,
@@ -23,6 +24,7 @@ import {
 } from "./dateUtils";
 import { GlassDatePicker } from "./GlassPickers";
 import { PRIORITY_META } from "./priority";
+import { isRecurringPlan } from "./recurrence";
 
 interface PlanCardProps {
   plan: PlanItem;
@@ -175,6 +177,9 @@ export function PlanCard({
             >
               {plan.title}
             </h3>
+            {isRecurringPlan(plan) && (
+              <Repeat className="h-3 w-3 shrink-0 opacity-70" aria-label="Lặp lại" />
+            )}
             <span
               className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
                 overdue

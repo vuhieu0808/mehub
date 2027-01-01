@@ -25,6 +25,7 @@ import {
 } from "./dateUtils";
 import { GlassDatePicker } from "./GlassPickers";
 import { PRIORITY_META } from "./priority";
+import { expandPlansForRange } from "./recurrence";
 
 export type SidebarTab = "backlog" | "reminder";
 
@@ -278,6 +279,11 @@ export function PlansSidebar({
 
   const buckets = useMemo(() => {
     const now = new Date();
+    const expanded = expandPlansForRange(
+      allPlans,
+      toLocalDateKey(addDays(now, -7)),
+      toLocalDateKey(addDays(now, 30))
+    );
     const keyToday = toLocalDateKey(now);
     const overdue: PlanItem[] = [];
     const todayItems: PlanItem[] = [];
@@ -285,7 +291,7 @@ export function PlansSidebar({
     const upcoming: PlanItem[] = [];
     const done: PlanItem[] = [];
 
-    for (const p of allPlans) {
+    for (const p of expanded) {
       if (p.status === "done") {
         done.push(p);
         continue;

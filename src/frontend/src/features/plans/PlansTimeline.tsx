@@ -2,6 +2,7 @@ import { useMemo, useState, type DragEvent } from "react";
 import { AlertCircle, Plus } from "lucide-react";
 import type { PlanItem } from "../../lib/types";
 import {
+  addDays,
   comparePlans,
   getEventDaySpanInfo,
   isPlanOverdue,
@@ -9,6 +10,7 @@ import {
   toLocalDateKey,
 } from "./dateUtils";
 import { PlanCard } from "./PlanCard";
+import { expandPlansForRange } from "./recurrence";
 
 interface PlansTimelineProps {
   year: number;
@@ -93,13 +95,22 @@ export function PlansTimeline({
       onMoveToDate(plan, rowKey);
     }
   }
+  const expandedPlans = useMemo(() => {
+    const today = new Date();
+    return expandPlansForRange(
+      plans,
+      toLocalDateKey(addDays(today, -7)),
+      toLocalDateKey(addDays(today, 30))
+    );
+  }, [plans]);
+
   const { overdueItems, dayRows } = useMemo(() => {
     const now = new Date();
     const todayKey = toLocalDateKey(now);
     const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
     const tomorrowKey = toLocalDateKey(tomorrow);
 
-    const overdue = plans.filter((p) => isPlanOverdue(p, now)).sort(comparePlans);
+    const overdue = expandedPlans.filter((p) => isPlanOverdue(p, now)).sort(comparePlans);
 
     // If a specific sidebar filter is active (other than "all"), show only matching days or a focused list
     const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
@@ -117,7 +128,7 @@ export function PlansTimeline({
     for (let d = startDay; d <= daysInMonth; d++) {
       const date = new Date(year, monthIndex, d);
       const key = toLocalDateKey(date);
-      const items = plans
+      const items = expandedPlans
         .filter((p) => planOccursOnDateKey(p, key))
         .filter((p) => !(focusBucket === "all" && isPlanOverdue(p, now)))
         .sort(comparePlans);
@@ -132,7 +143,7 @@ export function PlansTimeline({
     }
 
     return { overdueItems: overdue, dayRows: rows };
-  }, [year, monthIndex, plans, focusBucket]);
+  }, [year, monthIndex, expandedPlans, focusBucket]);
 
   // Focused flat view for sidebar quick buckets (overdue / high / done / upcoming)
   if (focusBucket !== "all" && focusBucket !== "today") {
@@ -146,7 +157,7 @@ export function PlansTimeline({
       <div className="glass-surface overflow-hidden rounded-[24px]">
         <div className="flex items-center justify-between border-b border-slate-900/10 px-5 py-3.5">
           <h3 className="text-sm font-semibold text-slate-900">
-            {headingMap[focusBucket]} · {plans.length}
+            {headingMap[focusBucket]} · {expandedPlans.length}
           </h3>
           <button
             type="button"
@@ -158,11 +169,11 @@ export function PlansTimeline({
           </button>
         </div>
         <div className="p-4 sm:p-5">
-          {plans.length === 0 ? (
+          {expandedPlans.length === 0 ? (
             <p className="py-6 text-center text-sm text-slate-500">Không có lời nhắc</p>
           ) : (
             <div className="space-y-2.5">
-              {plans.map((plan) => (
+              {expandedPlans.map((plan) => (
                 <PlanCard
                   key={plan.id}
                   plan={plan}

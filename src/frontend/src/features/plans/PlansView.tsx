@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Eye, Loader2, Plus, Search, X } from "lucide-react";
 import { AnimatedPanel } from "../../components/Motion";
 import { ApiError, apiFetch } from "../../lib/api";
-import type { PlanItem, PlanKind, PlanPriority } from "../../lib/types";
+import type { PlanItem, PlanKind, PlanPriority, RecurrenceScope } from "../../lib/types";
 import {
   addDays,
   buildMonthGrid,
@@ -19,6 +19,21 @@ import { PlansMonthGrid } from "./PlansMonthGrid";
 import { GROUP_COLORS, PlansSidebar, type PlanGroup, type SidebarTab } from "./PlansSidebar";
 import { PlansTimeGrid, type CalendarScope } from "./PlansTimeGrid";
 import { PlansTimeline } from "./PlansTimeline";
+import { RecurringScopeModal } from "./RecurringScopeModal";
+import { getRealPlanId, isRecurringPlan } from "./recurrence";
+
+function resolveOccurrenceDateKey(plan: PlanItem): string | undefined {
+  return (
+    plan.occurrenceDateKey ??
+    (plan.kind === "task"
+      ? plan.dueAt
+        ? toLocalDateKey(new Date(plan.dueAt))
+        : undefined
+      : plan.startAt
+        ? toLocalDateKey(new Date(plan.startAt))
+        : undefined)
+  );
+}
 
 type ViewMode = "timeline" | "month";
 
@@ -176,6 +191,11 @@ export function PlansView() {
   const [modalDateKey, setModalDateKey] = useState(() => toLocalDateKey(now));
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+  const [pendingScopeAction, setPendingScopeAction] = useState<{
+    action: "edit" | "delete" | "move";
+    plan: PlanItem;
+    execute: (scope: RecurrenceScope) => Promise<void>;
+  } | null>(null);
 
   const activeFetchRef = useRef<AbortController | null>(null);
 
@@ -378,6 +398,31 @@ export function PlansView() {
   }
 
   async function handleSave(payload: PlanFormPayload) {
+    if (editingPlan && isRecurringPlan(editingPlan)) {
+      const targetPlan = editingPlan;
+      const realId = getRealPlanId(targetPlan);
+      const occurrenceDateKey = resolveOccurrenceDateKey(targetPlan);
+      setModalOpen(false);
+      setModalError(null);
+      setPendingScopeAction({
+        action: "edit",
+        plan: targetPlan,
+        execute: async (scope) => {
+          setError(null);
+          try {
+            await apiFetch<{ plan: PlanItem }>(`/api/plans/${realId}`, {
+              method: "PATCH",
+              body: JSON.stringify({ ...payload, scope, occurrenceDateKey }),
+            });
+            await loadPlans();
+          } catch (err) {
+            setError(mapPlanError(err, "Không thể lưu kế hoạch."));
+          }
+        },
+      });
+      return;
+    }
+
     setSaving(true);
     setModalError(null);
     try {
@@ -407,6 +452,22 @@ export function PlansView() {
 
   async function handleToggleDone(plan: PlanItem) {
     const nextStatus = plan.status === "done" ? "todo" : "done";
+    if (isRecurringPlan(plan)) {
+      const realId = getRealPlanId(plan);
+      const occurrenceDateKey = resolveOccurrenceDateKey(plan);
+      setError(null);
+      try {
+        await apiFetch<{ plan: PlanItem }>(`/api/plans/${realId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: nextStatus, scope: "this", occurrenceDateKey }),
+        });
+        await loadPlans();
+      } catch (err) {
+        setError(mapPlanError(err, "Không thể cập nhật trạng thái."));
+      }
+      return;
+    }
+
     setAllPlans((prev) =>
       prev.map((p) => (p.id === plan.id ? { ...p, status: nextStatus } : p))
     );
@@ -428,6 +489,22 @@ export function PlansView() {
 
   async function handleToggleStar(plan: PlanItem) {
     const nextPriority: PlanPriority = plan.priority === 1 || plan.priority === 2 ? 3 : 2;
+    if (isRecurringPlan(plan)) {
+      const realId = getRealPlanId(plan);
+      const occurrenceDateKey = resolveOccurrenceDateKey(plan);
+      setError(null);
+      try {
+        await apiFetch<{ plan: PlanItem }>(`/api/plans/${realId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ priority: nextPriority, scope: "this", occurrenceDateKey }),
+        });
+        await loadPlans();
+      } catch (err) {
+        setError(mapPlanError(err, "Không thể cập nhật mức độ ưu tiên."));
+      }
+      return;
+    }
+
     setAllPlans((prev) =>
       prev.map((p) => (p.id === plan.id ? { ...p, priority: nextPriority } : p)).sort(comparePlans)
     );
@@ -478,6 +555,28 @@ export function PlansView() {
       }
     }
 
+    if (isRecurringPlan(plan)) {
+      const realId = getRealPlanId(plan);
+      const occurrenceDateKey = resolveOccurrenceDateKey(plan);
+      setPendingScopeAction({
+        action: "move",
+        plan,
+        execute: async (scope) => {
+          setError(null);
+          try {
+            await apiFetch<{ plan: PlanItem }>(`/api/plans/${realId}`, {
+              method: "PATCH",
+              body: JSON.stringify({ ...body, scope, occurrenceDateKey }),
+            });
+            await loadPlans();
+          } catch (err) {
+            setError(mapPlanError(err, "Không thể di chuyển kế hoạch."));
+          }
+        },
+      });
+      return;
+    }
+
     setAllPlans((prev) =>
       prev.map((p) => (p.id === plan.id ? optimisticPlan : p)).sort(comparePlans)
     );
@@ -526,6 +625,28 @@ export function PlansView() {
       optimisticPlan = { ...plan, allDay: false, dueAt: nextDueAt };
     }
 
+    if (isRecurringPlan(plan)) {
+      const realId = getRealPlanId(plan);
+      const occurrenceDateKey = resolveOccurrenceDateKey(plan);
+      setPendingScopeAction({
+        action: "move",
+        plan,
+        execute: async (scope) => {
+          setError(null);
+          try {
+            await apiFetch<{ plan: PlanItem }>(`/api/plans/${realId}`, {
+              method: "PATCH",
+              body: JSON.stringify({ ...body, scope, occurrenceDateKey }),
+            });
+            await loadPlans();
+          } catch (err) {
+            setError(mapPlanError(err, "Không thể cập nhật giờ kế hoạch."));
+          }
+        },
+      });
+      return;
+    }
+
     setAllPlans((prev) =>
       prev.map((p) => (p.id === plan.id ? optimisticPlan : p)).sort(comparePlans)
     );
@@ -546,6 +667,30 @@ export function PlansView() {
   }
 
   async function handleDelete(plan: PlanItem) {
+    if (isRecurringPlan(plan)) {
+      const realId = getRealPlanId(plan);
+      const occurrenceDateKey = resolveOccurrenceDateKey(plan);
+      setModalOpen(false);
+      setPendingScopeAction({
+        action: "delete",
+        plan,
+        execute: async (scope) => {
+          setError(null);
+          try {
+            const params = new URLSearchParams({ scope });
+            if (occurrenceDateKey) params.set("occurrenceDateKey", occurrenceDateKey);
+            await apiFetch<void>(`/api/plans/${realId}?${params.toString()}`, {
+              method: "DELETE",
+            });
+            await loadPlans();
+          } catch (err) {
+            setError(mapPlanError(err, "Không thể xóa kế hoạch."));
+          }
+        },
+      });
+      return;
+    }
+
     setAllPlans((prev) => prev.filter((p) => p.id !== plan.id));
     try {
       await apiFetch<void>(`/api/plans/${plan.id}`, { method: "DELETE" });
@@ -1112,6 +1257,20 @@ export function PlansView() {
         onClose={() => setModalOpen(false)}
         onSave={handleSave}
         onDelete={(p) => void handleDelete(p)}
+      />
+
+      <RecurringScopeModal
+        open={pendingScopeAction !== null}
+        action={pendingScopeAction?.action ?? "edit"}
+        title={pendingScopeAction?.plan.title}
+        onClose={() => setPendingScopeAction(null)}
+        onConfirm={(scope) => {
+          const current = pendingScopeAction;
+          setPendingScopeAction(null);
+          if (current) {
+            void current.execute(scope);
+          }
+        }}
       />
     </div>
   );

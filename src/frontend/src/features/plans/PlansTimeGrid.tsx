@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Repeat } from "lucide-react";
 import type { PlanItem } from "../../lib/types";
 import {
   comparePlans,
@@ -14,6 +14,7 @@ import {
   type CalendarCell,
 } from "./dateUtils";
 import { PRIORITY_META } from "./priority";
+import { expandPlansForRange, isRecurringPlan } from "./recurrence";
 
 export type CalendarScope = "day" | "week" | "month";
 
@@ -373,11 +374,16 @@ export function PlansTimeGrid({
     return () => window.cancelAnimationFrame(raf);
   }, [scrollToNowToken]);
 
+  const expandedPlans = useMemo(() => {
+    if (days.length === 0) return plans;
+    return expandPlansForRange(plans, days[0].key, days[days.length - 1].key);
+  }, [plans, days]);
+
   const { allDaySegments, totalAllDayLanes, timedByKey } = useMemo(() => {
     const timedMap = new Map<string, PositionedItem[]>();
 
     for (const day of days) {
-      const timedItems = plans.filter(
+      const timedItems = expandedPlans.filter(
         (p) => !p.allDay && !isMultiDayEvent(p) && planOccursOnDateKey(p, day.key)
       );
       if (timedItems.length > 0) {
@@ -385,13 +391,13 @@ export function PlansTimeGrid({
       }
     }
 
-    const { segments, totalLanes } = buildAllDaySegments(days, plans);
+    const { segments, totalLanes } = buildAllDaySegments(days, expandedPlans);
     return {
       allDaySegments: segments,
       totalAllDayLanes: totalLanes,
       timedByKey: timedMap,
     };
-  }, [days, plans]);
+  }, [days, expandedPlans]);
 
   const hasAllDayOverflow = totalAllDayLanes > MAX_VISIBLE_ALL_DAY_LANES;
   const collapsedAllDayHeight = MAX_VISIBLE_ALL_DAY_LANES * 22 + (MAX_VISIBLE_ALL_DAY_LANES - 1) * 4;
@@ -618,6 +624,9 @@ export function PlansTimeGrid({
                                 <Check className="h-2 w-2 stroke-[3]" />
                               </span>
                             )}
+                            {isRecurringPlan(p) && (
+                              <Repeat className="h-3 w-3 shrink-0 opacity-70" />
+                            )}
                             <span className="truncate">{p.title}</span>
                           </button>
                         );
@@ -806,6 +815,9 @@ export function PlansTimeGrid({
                             <span className="flex h-3 w-3 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white">
                               <Check className="h-2 w-2 stroke-[3]" />
                             </span>
+                          )}
+                          {isRecurringPlan(plan) && (
+                            <Repeat className="h-3 w-3 shrink-0 opacity-70" />
                           )}
                           <span className="truncate text-[11px] font-semibold leading-tight">
                             {plan.title}
