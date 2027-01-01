@@ -12,6 +12,7 @@ import { registerPlanRoutes } from "./modules/plans/routes.js";
 import { registerPlanGroupRoutes } from "./modules/plans/group-routes.js";
 import type { DriveClient } from "./modules/drive/types.js";
 import { registerFileRoutes } from "./modules/files/routes.js";
+import { registerFolderRoutes } from "./modules/files/folder-routes.js";
 
 export interface AppDeps {
   db: DbClient;
@@ -40,6 +41,7 @@ export async function buildApp({ db, env, drive }: AppDeps): Promise<FastifyInst
   registerPlanGroupRoutes(app, db, requireAuth);
   if (drive) {
     registerFileRoutes(app, db, env, drive, requireAuth);
+    registerFolderRoutes(app, db, drive, requireAuth);
   }
 
   return app;
