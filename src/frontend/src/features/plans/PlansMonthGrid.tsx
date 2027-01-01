@@ -58,6 +58,22 @@ export function PlansMonthGrid({
   const [overflow, setOverflow] = useState<OverflowPopoverState | null>(null);
   const { value: renderedOverflow, isExiting: overflowExiting } = usePresenceValue(overflow, 180);
   const popRef = useRef<HTMLDivElement | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const [rowHeight, setRowHeight] = useState<number>(100);
+
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const measure = () => {
+      const h = el.getBoundingClientRect().height;
+      if (h > 0) setRowHeight(h / 6);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!overflow) return;
@@ -115,13 +131,19 @@ export function PlansMonthGrid({
 
       {/* Continuous 6x7 calendar grid sized to fit cleanly alongside sidebar */}
       <div className="glass-surface flex-1 overflow-hidden rounded-[22px]">
-        <div className="grid h-full grid-cols-7 grid-rows-6">
+        <div ref={gridRef} className="grid h-full grid-cols-7 grid-rows-6">
           {cells.map((cell, idx) => {
             const items = plansByDay.get(cell.key) ?? [];
             const isSelected = cell.key === selectedDateKey;
             const isLastCol = (idx + 1) % 7 === 0;
             const isFirstRow = idx < 7;
-            const overflowDesktop = Math.max(0, items.length - 2);
+            // Reserve padding (12px) + day header (22px) + gap (4px); chip row ~22px.
+            const maxWithoutOverflow = Math.max(1, Math.min(3, Math.floor((rowHeight - 38) / 22)));
+            const visibleDesktopCount =
+              items.length <= maxWithoutOverflow
+                ? items.length
+                : Math.max(1, Math.min(3, Math.floor((rowHeight - 58) / 22)));
+            const overflowDesktop = Math.max(0, items.length - visibleDesktopCount);
             const overflowMobile = Math.max(0, items.length - 4);
 
             return (
@@ -137,24 +159,24 @@ export function PlansMonthGrid({
                   }
                 }}
                 aria-pressed={isSelected}
-                className={`group/cell flex min-h-[60px] cursor-pointer flex-col items-stretch p-1.5 text-left transition sm:min-h-[82px] sm:p-2 lg:min-h-0 ${
+                className={`group/cell flex min-h-[60px] cursor-pointer flex-col items-stretch overflow-hidden p-1.5 text-left transition-all duration-150 sm:min-h-[82px] lg:min-h-0 ${
                   !isFirstRow ? "border-t border-slate-900/10" : ""
                 } ${!isLastCol ? "border-r border-slate-900/10" : ""} ${
                   isSelected
-                    ? "bg-white/55 ring-1 ring-inset ring-sky-500/60"
+                    ? "bg-white/60 ring-1 ring-inset ring-sky-500/70"
                     : cell.inCurrentMonth
-                      ? "hover:bg-white/40"
-                      : "bg-slate-900/8 text-slate-500 hover:bg-slate-900/12"
+                      ? "hover:bg-white/65 hover:shadow-[inset_0_0_0_1px_rgba(14,165,233,0.35)]"
+                      : "bg-slate-900/8 text-slate-500 hover:bg-slate-900/15 hover:shadow-[inset_0_0_0_1px_rgba(15,23,42,0.18)]"
                 }`}
               >
-                <div className="flex items-center justify-between gap-1">
+                <div className="flex shrink-0 items-center justify-between gap-1">
                   <span
-                    className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs font-semibold ${
+                    className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-semibold transition-colors duration-150 sm:h-6 sm:min-w-6 sm:text-xs ${
                       cell.isToday
-                        ? "bg-slate-900 text-white"
+                        ? "bg-slate-900 text-white shadow-sm"
                         : cell.inCurrentMonth
-                          ? "text-slate-900"
-                          : "text-slate-500"
+                          ? "text-slate-900 group-hover/cell:text-sky-900"
+                          : "text-slate-500 group-hover/cell:text-slate-700"
                     }`}
                   >
                     {cell.date.getDate()}
@@ -166,7 +188,7 @@ export function PlansMonthGrid({
                       onQuickAdd(cell.key);
                     }}
                     aria-label={`Thêm kế hoạch ngày ${cell.date.getDate()}/${cell.date.getMonth() + 1}`}
-                    className="flex h-5 w-5 shrink-0 translate-y-1 items-center justify-center rounded-full border border-slate-900/15 bg-white/60 text-slate-700 opacity-70 transition-all duration-200 hover:bg-white hover:text-slate-900 md:opacity-0 md:group-hover/cell:translate-y-0 md:group-hover/cell:opacity-100 md:group-focus-within/cell:opacity-100"
+                    className="flex h-5 w-5 shrink-0 translate-y-0.5 items-center justify-center rounded-full border border-slate-900/15 bg-white/75 text-slate-700 opacity-70 transition-all duration-150 hover:scale-110 hover:border-sky-500/45 hover:bg-white hover:text-sky-700 hover:shadow-sm md:opacity-0 md:group-hover/cell:translate-y-0 md:group-hover/cell:opacity-100 md:group-focus-within/cell:opacity-100"
                   >
                     <Plus className="h-3 w-3" />
                   </button>
@@ -174,7 +196,7 @@ export function PlansMonthGrid({
 
                 {/* Mobile: priority dots */}
                 {items.length > 0 && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1 md:hidden">
+                  <div className="mt-1 flex flex-wrap items-center gap-1 md:hidden">
                     {items.slice(0, 4).map((p) => (
                       <span
                         key={p.id}
@@ -193,10 +215,10 @@ export function PlansMonthGrid({
                   </div>
                 )}
 
-                {/* Desktop: up to 2 compact priority chips + "+N mục khác" popover trigger */}
+                {/* Desktop: adaptive priority chips + "+N mục khác" popover trigger */}
                 {items.length > 0 && (
-                  <div className="mt-1.5 hidden space-y-1 md:block">
-                    {items.slice(0, 2).map((p) => (
+                  <div className="mt-1 hidden min-h-0 flex-1 flex-col gap-0.5 overflow-hidden md:flex">
+                    {items.slice(0, visibleDesktopCount).map((p) => (
                       <button
                         key={p.id}
                         type="button"
@@ -204,7 +226,7 @@ export function PlansMonthGrid({
                           e.stopPropagation();
                           onEdit(p);
                         }}
-                        className={`block w-full truncate rounded-full px-2 py-0.5 text-left text-[11px] font-medium leading-tight transition hover:brightness-95 ${
+                        className={`block w-full shrink-0 truncate rounded-full px-2 py-[3px] text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm hover:ring-1 hover:ring-slate-900/15 hover:brightness-95 ${
                           p.status === "done"
                             ? "bg-slate-400/20 text-slate-600 line-through"
                             : PRIORITY_META[p.priority].chipClass
@@ -217,7 +239,7 @@ export function PlansMonthGrid({
                       <button
                         type="button"
                         onClick={(e) => openOverflow(e, cell.date, items)}
-                        className="px-1 text-left text-[11px] font-semibold text-slate-700 transition hover:text-slate-900 hover:underline"
+                        className="mt-auto inline-flex w-fit shrink-0 items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none text-slate-700 transition-all duration-150 hover:bg-slate-900/10 hover:text-slate-950"
                       >
                         +{overflowDesktop} mục khác
                       </button>
@@ -269,7 +291,7 @@ export function PlansMonthGrid({
                       setOverflow(null);
                       onEdit(p);
                     }}
-                    className={`flex w-full items-center gap-2 rounded-full px-3 py-1.5 text-left text-xs font-medium transition hover:brightness-95 ${
+                    className={`flex w-full items-center gap-2 rounded-full px-3 py-1.5 text-left text-xs font-medium transition-all duration-150 hover:translate-x-0.5 hover:shadow-sm hover:ring-1 hover:ring-slate-900/10 hover:brightness-95 ${
                       isDone
                         ? "bg-slate-400/20 text-slate-600 line-through"
                         : PRIORITY_META[p.priority].chipClass
