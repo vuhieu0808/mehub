@@ -434,7 +434,9 @@ export function PlansMonthGrid({
             <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
               {renderedOverflow.items.map((p) => {
                 const isDone = p.status === "done";
+                const overdue = isPlanOverdue(p);
                 const isDragging = dragState?.plan.id === p.id;
+                const span = getEventDaySpanInfo(p, renderedOverflow.dateKey);
                 return (
                   <button
                     key={p.id}
@@ -453,7 +455,9 @@ export function PlansMonthGrid({
                     } ${
                       isDone
                         ? "bg-slate-400/20 text-slate-600 line-through"
-                        : PRIORITY_META[p.priority].chipClass
+                        : overdue
+                          ? "border border-rose-500/45 bg-rose-500/15 text-rose-800"
+                          : PRIORITY_META[p.priority].chipClass
                     }`}
                   >
                     {isDone && (
@@ -461,7 +465,9 @@ export function PlansMonthGrid({
                         <Check className="h-2.5 w-2.5 stroke-[3]" />
                       </span>
                     )}
-                    <span className="truncate">{p.title}</span>
+                    <span className="truncate">
+                      {span ? `${p.title} (${span.dayIndex}/${span.totalDays})` : p.title}
+                    </span>
                   </button>
                 );
               })}

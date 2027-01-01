@@ -896,7 +896,7 @@ export function PlansSidebar({
                   onMoveToDate(renderedMenu.plan, todayKey);
                   setMenu(null);
                 }}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8"
               >
                 <ArrowRight className="h-4 w-4 text-slate-600" />
                 <span>
@@ -910,7 +910,7 @@ export function PlansSidebar({
                   onMoveToDate(renderedMenu.plan, tomorrowKey);
                   setMenu(null);
                 }}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8"
               >
                 <History className="h-4 w-4 text-slate-600" />
                 <span>Chuyển sang ngày mai</span>
@@ -921,7 +921,7 @@ export function PlansSidebar({
                 onClick={() =>
                   setMenu((prev) => (prev ? { ...prev, pickingDate: true } : null))
                 }
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8"
               >
                 <Calendar className="h-4 w-4 text-slate-600" />
                 <span>Chuyển sang ngày khác</span>
@@ -934,7 +934,7 @@ export function PlansSidebar({
                     onMoveToDate(renderedMenu.plan, null);
                     setMenu(null);
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8"
                 >
                   <Undo2 className="h-4 w-4 text-slate-600" />
                   <span>Chuyển về kho công việc</span>
@@ -949,7 +949,7 @@ export function PlansSidebar({
                   onDelete(renderedMenu.plan);
                   setMenu(null);
                 }}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left font-semibold text-rose-600 transition hover:bg-rose-500/12"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left font-semibold text-rose-600 transition-all duration-150 hover:translate-x-0.5 hover:bg-rose-500/15"
               >
                 <Trash2 className="h-4 w-4" />
                 <span>{renderedMenu.mode === "backlog" ? "Xoá công việc" : "Xoá lời nhắc"}</span>
