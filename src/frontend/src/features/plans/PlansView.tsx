@@ -141,6 +141,7 @@ export function PlansView() {
   const [year, setYear] = useState(now.getFullYear());
   const [monthIndex, setMonthIndex] = useState(now.getMonth());
   const [selectedDateKey, setSelectedDateKey] = useState(() => toLocalDateKey(now));
+  const [scrollToNowToken, setScrollToNowToken] = useState(0);
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const [pickerYear, setPickerYear] = useState(now.getFullYear());
   const [pickerMonth, setPickerMonth] = useState(now.getMonth());
@@ -564,6 +565,15 @@ export function PlansView() {
     setYear(t.getFullYear());
     setMonthIndex(t.getMonth());
     setSelectedDateKey(toLocalDateKey(t));
+    if (mode === "month" && (calendarScope === "day" || calendarScope === "week")) {
+      setScrollToNowToken((n) => n + 1);
+    }
+  }
+
+  function handleOpenDayFromWeek(dateKey: string) {
+    handleSelectDate(dateKey);
+    setAnimateMode(true);
+    setCalendarScope("day");
   }
 
   const activeCalendarOption =
@@ -1024,7 +1034,9 @@ export function PlansView() {
                 scope={calendarScope}
                 selectedDateKey={selectedDateKey}
                 plans={filteredPlans}
+                scrollToNowToken={scrollToNowToken}
                 onSelectDate={handleSelectDate}
+                onOpenDay={handleOpenDayFromWeek}
                 onEdit={openEditModal}
                 onQuickAdd={(dateKey) => openCreateModal(dateKey)}
               />

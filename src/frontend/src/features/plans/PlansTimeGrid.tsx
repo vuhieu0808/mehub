@@ -21,7 +21,9 @@ interface PlansTimeGridProps {
   scope: "day" | "week";
   selectedDateKey: string;
   plans: PlanItem[];
+  scrollToNowToken?: number;
   onSelectDate: (dateKey: string) => void;
+  onOpenDay?: (dateKey: string) => void;
   onEdit: (plan: PlanItem) => void;
   onQuickAdd: (dateKey: string) => void;
 }
@@ -237,7 +239,9 @@ export function PlansTimeGrid({
   scope,
   selectedDateKey,
   plans,
+  scrollToNowToken = 0,
   onSelectDate,
+  onOpenDay,
   onEdit,
   onQuickAdd,
 }: PlansTimeGridProps) {
@@ -279,6 +283,21 @@ export function PlansTimeGrid({
     // Scroll when switching between day/week or jumping to a different selection
   }, [scope, hasTodayColumn]);
 
+  useEffect(() => {
+    if (scrollToNowToken === 0) return;
+    const raf = window.requestAnimationFrame(() => {
+      const container = scrollRef.current?.closest(".plans-scroll");
+      if (!container) return;
+      const freshNow = new Date();
+      const mins = freshNow.getHours() * 60 + freshNow.getMinutes();
+      const headerHeight = 140;
+      const lineY = (mins / 60) * HOUR_HEIGHT;
+      const targetTop = Math.max(0, lineY - Math.max(120, container.clientHeight / 2 - headerHeight));
+      container.scrollTo({ top: targetTop, behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [scrollToNowToken]);
+
   const { allDaySegments, totalAllDayLanes, timedByKey } = useMemo(() => {
     const timedMap = new Map<string, PositionedItem[]>();
 
@@ -300,12 +319,14 @@ export function PlansTimeGrid({
   }, [days, plans]);
 
   const hasAllDayOverflow = totalAllDayLanes > MAX_VISIBLE_ALL_DAY_LANES;
-  const visibleAllDaySegments = allDayExpanded || !hasAllDayOverflow
-    ? allDaySegments
-    : allDaySegments.filter((seg) => seg.lane < MAX_VISIBLE_ALL_DAY_LANES);
+  const collapsedAllDayHeight = MAX_VISIBLE_ALL_DAY_LANES * 22 + (MAX_VISIBLE_ALL_DAY_LANES - 1) * 4;
+  const expandedAllDayHeight = Math.max(
+    collapsedAllDayHeight,
+    totalAllDayLanes * 22 + Math.max(0, totalAllDayLanes - 1) * 4
+  );
   const hiddenCountByCol = useMemo(() => {
     const counts = Array.from({ length: days.length }, () => 0);
-    if (allDayExpanded || !hasAllDayOverflow) return counts;
+    if (!hasAllDayOverflow) return counts;
     for (const seg of allDaySegments) {
       if (seg.lane < MAX_VISIBLE_ALL_DAY_LANES) continue;
       for (let c = seg.startCol; c <= seg.endCol; c++) {
@@ -313,8 +334,8 @@ export function PlansTimeGrid({
       }
     }
     return counts;
-  }, [days.length, allDaySegments, allDayExpanded, hasAllDayOverflow]);
-  const hasAnyHiddenByCol = hiddenCountByCol.some((c) => c > 0);
+  }, [days.length, allDaySegments, hasAllDayOverflow]);
+  const hasAnyHiddenByCol = hasAllDayOverflow && hiddenCountByCol.some((c) => c > 0);
 
   const gridTemplateCols =
     scope === "day"
@@ -323,72 +344,81 @@ export function PlansTimeGrid({
 
   return (
     <div className="flex flex-col">
-      {/* Separate sticky floating frosted-glass weekday + date header bar matching PlansMonthGrid */}
-      <div className="glass-surface sticky top-0 z-30 mb-1.5 shrink-0 rounded-2xl">
-        <div className={scope === "week" ? "overflow-x-auto" : ""}>
-          <div
-            className={`grid ${gridTemplateCols} items-center ${
-              scope === "week" ? "min-w-[680px]" : "w-full"
-            }`}
-          >
-            <div className="flex h-full items-center justify-center text-[10px] font-semibold tracking-wide text-slate-500">
-              {timezoneLabel}
-            </div>
+      {/* Pinned sticky stack: weekday header bar + all-day band always stay fixed while scrolling hours */}
+      <div className="sticky top-0 z-30 mb-1.5 flex shrink-0 flex-col gap-1.5">
+        <div className="glass-surface rounded-2xl">
+          <div className={scope === "week" ? "overflow-x-auto" : ""}>
+            <div
+              className={`grid ${gridTemplateCols} items-center ${
+                scope === "week" ? "min-w-[680px]" : "w-full"
+              }`}
+            >
+              <div className="flex h-full items-center justify-center text-[10px] font-semibold tracking-wide text-slate-500">
+                {timezoneLabel}
+              </div>
 
-            {days.map((day) => {
-              const isSelected = day.key === selectedDateKey;
-              const weekdayLong = WEEKDAY_LONG[day.date.getDay()];
-              const weekdayShort = WEEKDAY_SHORT[day.date.getDay()];
-              return (
-                <button
-                  key={day.key}
-                  type="button"
-                  onClick={() => onSelectDate(day.key)}
-                  className={`group flex flex-col items-center justify-center gap-1 py-2 transition-colors duration-150 hover:bg-white/45 ${
-                    scope === "week" ? "border-l border-slate-900/8" : ""
-                  }`}
-                >
-                  <span
-                    className={`text-[11px] font-semibold tracking-tight ${
-                      day.isToday
-                        ? "text-sky-700"
-                        : isSelected && scope === "week"
-                          ? "text-slate-900"
-                          : "text-slate-600"
+              {days.map((day) => {
+                const isSelected = day.key === selectedDateKey;
+                const weekdayLong = WEEKDAY_LONG[day.date.getDay()];
+                const weekdayShort = WEEKDAY_SHORT[day.date.getDay()];
+                return (
+                  <button
+                    key={day.key}
+                    type="button"
+                    onClick={() => {
+                      if (scope === "week" && onOpenDay) {
+                        onOpenDay(day.key);
+                      } else {
+                        onSelectDate(day.key);
+                      }
+                    }}
+                    title={
+                      scope === "week"
+                        ? `Xem lịch ngày ${day.date.getDate()}/${day.date.getMonth() + 1}`
+                        : undefined
+                    }
+                    className={`group flex flex-col items-center justify-center gap-1 py-2 transition-colors duration-150 hover:bg-white/45 ${
+                      scope === "week" ? "border-l border-slate-900/8 cursor-pointer" : ""
                     }`}
                   >
-                    <span className="hidden md:inline">{weekdayLong}</span>
-                    <span className="md:hidden">{weekdayShort}</span>
-                  </span>
-                  <span
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold transition-colors duration-150 ${
-                      day.isToday
-                        ? "bg-slate-900 text-white shadow-sm"
-                        : isSelected && scope === "week"
-                          ? "bg-sky-500/15 text-sky-800 ring-1 ring-sky-500/40"
-                          : "text-slate-900 group-hover:bg-slate-900/8"
-                    }`}
-                  >
-                    {day.date.getDate()}
-                  </span>
-                </button>
-              );
-            })}
+                    <span
+                      className={`text-[11px] font-semibold tracking-tight ${
+                        day.isToday
+                          ? "text-sky-700"
+                          : isSelected && scope === "week"
+                            ? "text-slate-900"
+                            : "text-slate-600"
+                      }`}
+                    >
+                      <span className="hidden md:inline">{weekdayLong}</span>
+                      <span className="md:hidden">{weekdayShort}</span>
+                    </span>
+                    <span
+                      className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold transition-colors duration-150 ${
+                        day.isToday
+                          ? "bg-slate-900 text-white shadow-sm"
+                          : isSelected && scope === "week"
+                            ? "bg-sky-500/15 text-sky-800 ring-1 ring-sky-500/40"
+                            : "text-slate-900 group-hover:bg-slate-900/8"
+                      }`}
+                    >
+                      {day.date.getDate()}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Main all-day band + 24-hour time grid card (scrolls via outer .plans-scroll outside the card) */}
-      <div className="glass-surface overflow-hidden rounded-[22px]">
-        <div
-          ref={scrollRef}
-          className={scope === "week" ? "overflow-x-auto" : ""}
-        >
-          <div className={scope === "week" ? "min-w-[680px]" : "w-full"}>
-            {/* All-day & multi-day continuous bars band */}
-            {allDaySegments.length > 0 && (
+        {/* Sticky all-day & multi-day continuous bars band with smooth expand/collapse */}
+        {allDaySegments.length > 0 && (
+          <div className="glass-surface overflow-hidden rounded-2xl">
+            <div className={scope === "week" ? "overflow-x-auto" : ""}>
               <div
-                className={`grid ${gridTemplateCols} border-b border-slate-900/10 bg-white/60`}
+                className={`grid ${gridTemplateCols} ${
+                  scope === "week" ? "min-w-[680px]" : "w-full"
+                }`}
               >
                 {/* Gutter expand/collapse chevron pinned at bottom so it moves with the band */}
                 <div className="flex items-end justify-center pb-1.5">
@@ -401,7 +431,7 @@ export function PlansTimeGrid({
                       className="flex h-5 w-5 items-center justify-center rounded-full text-slate-500 transition-colors duration-150 hover:bg-slate-900/10 hover:text-slate-900"
                     >
                       <ChevronDown
-                        className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                        className={`h-3.5 w-3.5 transition-transform duration-300 ease-out ${
                           allDayExpanded ? "rotate-180" : ""
                         }`}
                       />
@@ -425,55 +455,70 @@ export function PlansTimeGrid({
                     </div>
                   )}
 
+                  {/* Smoothly animated height wrapper for expand/collapse */}
                   <div
                     style={{
-                      gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
+                      maxHeight: hasAllDayOverflow
+                        ? allDayExpanded
+                          ? `${expandedAllDayHeight}px`
+                          : `${collapsedAllDayHeight}px`
+                        : undefined,
                     }}
-                    className="relative grid gap-y-1"
+                    className="overflow-hidden transition-[max-height] duration-300 ease-out"
                   >
-                    {visibleAllDaySegments.map((seg) => {
-                      const p = seg.plan;
-                      const isDone = p.status === "done";
-                      const overdue = isPlanOverdue(p);
-                      const cornerClass = `${seg.clippedStart ? "rounded-l-[2px]" : "rounded-l-md"} ${
-                        seg.clippedEnd ? "rounded-r-[2px]" : "rounded-r-md"
-                      }`;
-                      const barClass = isDone
-                        ? "bg-slate-400/18 text-slate-600 line-through border-l-[3px] border-l-slate-400"
-                        : overdue
-                          ? "bg-rose-500/16 text-rose-900 border-l-[3px] border-l-rose-500"
-                          : (ALL_DAY_BAR_STYLES[p.priority] ?? ALL_DAY_BAR_STYLES[4]);
-
-                      return (
-                        <button
-                          key={`ad-seg-${p.id}`}
-                          type="button"
-                          onClick={() => onEdit(p)}
-                          title={p.title}
-                          style={{
-                            gridColumn: `${seg.startCol + 1} / ${seg.endCol + 2}`,
-                            gridRow: seg.lane + 1,
-                          }}
-                          className={`mx-1 flex h-[22px] min-w-0 items-center gap-1 px-2 text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm ${cornerClass} ${barClass}`}
-                        >
-                          {isDone && (
-                            <span className="flex h-3 w-3 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white">
-                              <Check className="h-2 w-2 stroke-[3]" />
-                            </span>
-                          )}
-                          <span className="truncate">{p.title}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Per-column "+N mục khác" directly underneath each overflowing column */}
-                  {hasAnyHiddenByCol && (
                     <div
                       style={{
                         gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
                       }}
-                      className="relative mt-1 grid"
+                      className="relative grid gap-y-1"
+                    >
+                      {allDaySegments.map((seg) => {
+                        const p = seg.plan;
+                        const isDone = p.status === "done";
+                        const overdue = isPlanOverdue(p);
+                        const cornerClass = `${seg.clippedStart ? "rounded-l-[2px]" : "rounded-l-md"} ${
+                          seg.clippedEnd ? "rounded-r-[2px]" : "rounded-r-md"
+                        }`;
+                        const barClass = isDone
+                          ? "bg-slate-400/18 text-slate-600 line-through border-l-[3px] border-l-slate-400"
+                          : overdue
+                            ? "bg-rose-500/16 text-rose-900 border-l-[3px] border-l-rose-500"
+                            : (ALL_DAY_BAR_STYLES[p.priority] ?? ALL_DAY_BAR_STYLES[4]);
+
+                        return (
+                          <button
+                            key={`ad-seg-${p.id}`}
+                            type="button"
+                            onClick={() => onEdit(p)}
+                            title={p.title}
+                            style={{
+                              gridColumn: `${seg.startCol + 1} / ${seg.endCol + 2}`,
+                              gridRow: seg.lane + 1,
+                            }}
+                            className={`mx-1 flex h-[22px] min-w-0 items-center gap-1 px-2 text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm ${cornerClass} ${barClass}`}
+                          >
+                            {isDone && (
+                              <span className="flex h-3 w-3 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white">
+                                <Check className="h-2 w-2 stroke-[3]" />
+                              </span>
+                            )}
+                            <span className="truncate">{p.title}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Per-column "+N mục khác" smoothly collapses out when expanded */}
+                  {hasAnyHiddenByCol && (
+                    <div
+                      style={{
+                        gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
+                        maxHeight: allDayExpanded ? "0px" : "24px",
+                      }}
+                      className={`relative grid overflow-hidden transition-all duration-200 ease-out ${
+                        allDayExpanded ? "mt-0 opacity-0 pointer-events-none" : "mt-1 opacity-100"
+                      }`}
                     >
                       {days.map((day, colIdx) => {
                         const count = hiddenCountByCol[colIdx] ?? 0;
@@ -495,7 +540,18 @@ export function PlansTimeGrid({
                   )}
                 </div>
               </div>
-            )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Main 24-hour time grid card (scrolls via outer .plans-scroll outside the card) */}
+      <div className="glass-surface overflow-hidden rounded-[22px]">
+        <div
+          ref={scrollRef}
+          className={scope === "week" ? "overflow-x-auto" : ""}
+        >
+          <div className={scope === "week" ? "min-w-[680px]" : "w-full"}>
 
           {/* 24-hour time grid body */}
           <div className={`grid ${gridTemplateCols}`} style={{ height: TOTAL_HEIGHT }}>
