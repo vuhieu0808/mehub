@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import type { PlanItem } from "../../lib/types";
 import {
   comparePlans,
   formatShortTime,
   formatTimezoneLabel,
   fromLocalDateKey,
-  getEventDaySpanInfo,
   getWeekDays,
   isMultiDayEvent,
   isPlanOverdue,
@@ -35,11 +34,110 @@ interface PositionedItem {
   colCount: number;
 }
 
+interface AllDaySegment {
+  plan: PlanItem;
+  startCol: number;
+  endCol: number;
+  lane: number;
+  clippedStart: boolean;
+  clippedEnd: boolean;
+}
+
 const HOUR_HEIGHT = 56;
 const TOTAL_HEIGHT = HOUR_HEIGHT * 24;
+const MAX_VISIBLE_ALL_DAY_LANES = 2;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const WEEKDAY_SHORT = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const pad2 = (n: number) => String(n).padStart(2, "0");
+
+const ALL_DAY_BAR_STYLES: Record<number, string> = {
+  1: "bg-violet-500/16 text-violet-950 border-l-[3px] border-l-violet-500",
+  2: "bg-amber-500/18 text-amber-950 border-l-[3px] border-l-amber-500",
+  3: "bg-sky-500/16 text-sky-950 border-l-[3px] border-l-sky-500",
+  4: "bg-slate-500/14 text-slate-900 border-l-[3px] border-l-slate-400",
+};
+
+function getPlanDateBounds(plan: PlanItem): { startKey: string; endKey: string } | null {
+  if (plan.kind === "task") {
+    if (!plan.dueAt) return null;
+    const due = new Date(plan.dueAt);
+    if (Number.isNaN(due.getTime())) return null;
+    const key = toLocalDateKey(due);
+    return { startKey: key, endKey: key };
+  }
+  if (!plan.startAt) return null;
+  const start = new Date(plan.startAt);
+  if (Number.isNaN(start.getTime())) return null;
+  const startKey = toLocalDateKey(start);
+  let endKey = startKey;
+  if (plan.endAt) {
+    const end = new Date(plan.endAt);
+    if (!Number.isNaN(end.getTime())) {
+      const candidate = toLocalDateKey(end);
+      if (candidate >= startKey) endKey = candidate;
+    }
+  }
+  return { startKey, endKey };
+}
+
+function buildAllDaySegments(days: CalendarCell[], plans: PlanItem[]): {
+  segments: AllDaySegment[];
+  totalLanes: number;
+} {
+  if (days.length === 0) return { segments: [], totalLanes: 0 };
+  const firstKey = days[0].key;
+  const lastKey = days[days.length - 1].key;
+  const colIndexByKey = new Map(days.map((d, i) => [d.key, i]));
+
+  const seen = new Set<string>();
+  const raw: Array<{
+    plan: PlanItem;
+    startCol: number;
+    endCol: number;
+    clippedStart: boolean;
+    clippedEnd: boolean;
+  }> = [];
+
+  for (const plan of plans) {
+    if (!(plan.allDay || isMultiDayEvent(plan))) continue;
+    if (seen.has(plan.id)) continue;
+    const bounds = getPlanDateBounds(plan);
+    if (!bounds) continue;
+    if (bounds.endKey < firstKey || bounds.startKey > lastKey) continue;
+    seen.add(plan.id);
+
+    const clippedStart = bounds.startKey < firstKey;
+    const clippedEnd = bounds.endKey > lastKey;
+    const startCol = clippedStart ? 0 : (colIndexByKey.get(bounds.startKey) ?? 0);
+    const endCol = clippedEnd ? days.length - 1 : (colIndexByKey.get(bounds.endKey) ?? days.length - 1);
+    raw.push({ plan, startCol, endCol, clippedStart, clippedEnd });
+  }
+
+  raw.sort(
+    (a, b) =>
+      b.endCol - b.startCol - (a.endCol - a.startCol) ||
+      a.startCol - b.startCol ||
+      comparePlans(a.plan, b.plan)
+  );
+
+  // Track occupied column intervals per lane
+  const laneOccupied: Array<Array<[number, number]>> = [];
+  const segments: AllDaySegment[] = [];
+
+  for (const item of raw) {
+    let lane = laneOccupied.findIndex((ranges) =>
+      ranges.every(([s, e]) => item.endCol < s || item.startCol > e)
+    );
+    if (lane === -1) {
+      lane = laneOccupied.length;
+      laneOccupied.push([]);
+    }
+    laneOccupied[lane].push([item.startCol, item.endCol]);
+    segments.push({ ...item, lane });
+  }
+
+  return { segments, totalLanes: laneOccupied.length };
+}
 
 function formatHourLabel(hour: number): string {
   return `${pad2(hour)}:00`;
@@ -136,6 +234,7 @@ export function PlansTimeGrid({
 }: PlansTimeGridProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const [allDayExpanded, setAllDayExpanded] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
@@ -171,35 +270,31 @@ export function PlansTimeGrid({
     // Scroll when switching between day/week or jumping to a different selection
   }, [scope, hasTodayColumn]);
 
-  const { allDayByKey, timedByKey, hasAnyAllDay } = useMemo(() => {
-    const allDayMap = new Map<string, PlanItem[]>();
+  const { allDaySegments, totalAllDayLanes, timedByKey } = useMemo(() => {
     const timedMap = new Map<string, PositionedItem[]>();
-    let anyAllDay = false;
 
     for (const day of days) {
-      const occurring = plans.filter((p) => planOccursOnDateKey(p, day.key));
-      const allDayItems: PlanItem[] = [];
-      const timedItems: PlanItem[] = [];
-
-      for (const p of occurring) {
-        if (p.allDay || isMultiDayEvent(p)) {
-          allDayItems.push(p);
-        } else {
-          timedItems.push(p);
-        }
-      }
-
-      if (allDayItems.length > 0) {
-        anyAllDay = true;
-        allDayMap.set(day.key, allDayItems.sort(comparePlans));
-      }
+      const timedItems = plans.filter(
+        (p) => !p.allDay && !isMultiDayEvent(p) && planOccursOnDateKey(p, day.key)
+      );
       if (timedItems.length > 0) {
         timedMap.set(day.key, layoutTimedItems(timedItems));
       }
     }
 
-    return { allDayByKey: allDayMap, timedByKey: timedMap, hasAnyAllDay: anyAllDay };
+    const { segments, totalLanes } = buildAllDaySegments(days, plans);
+    return {
+      allDaySegments: segments,
+      totalAllDayLanes: totalLanes,
+      timedByKey: timedMap,
+    };
   }, [days, plans]);
+
+  const hasAllDayOverflow = totalAllDayLanes > MAX_VISIBLE_ALL_DAY_LANES;
+  const visibleAllDaySegments = allDayExpanded || !hasAllDayOverflow
+    ? allDaySegments
+    : allDaySegments.filter((seg) => seg.lane < MAX_VISIBLE_ALL_DAY_LANES);
+  const hiddenAllDayCount = allDaySegments.length - visibleAllDaySegments.length;
 
   const gridTemplateCols =
     scope === "day"
@@ -260,63 +355,96 @@ export function PlansTimeGrid({
               })}
             </div>
 
-            {/* All-day & multi-day events band */}
-            {hasAnyAllDay && (
-              <div className={`grid ${gridTemplateCols} border-t border-slate-900/10 py-1.5`}>
-                <div className="flex items-start justify-center pt-1 text-[10px] font-medium text-slate-500">
-                  Cả ngày
-                </div>
-                {days.map((day) => {
-                  const items = allDayByKey.get(day.key) ?? [];
-                  return (
-                    <div
-                      key={`allday-${day.key}`}
-                      className={`flex min-w-0 flex-col gap-1 px-1.5 ${
-                        scope === "week" ? "border-l border-slate-900/8" : ""
-                      }`}
+            {/* All-day & multi-day continuous bars band */}
+            {allDaySegments.length > 0 && (
+              <div className={`grid ${gridTemplateCols} border-t border-slate-900/8`}>
+                {/* Clean gutter with expand chevron only when overflowing */}
+                <div className="flex items-start justify-center pt-1.5">
+                  {hasAllDayOverflow && (
+                    <button
+                      type="button"
+                      onClick={() => setAllDayExpanded((prev) => !prev)}
+                      aria-expanded={allDayExpanded}
+                      aria-label={allDayExpanded ? "Thu gọn sự kiện cả ngày" : "Xem thêm sự kiện cả ngày"}
+                      className="flex h-5 w-5 items-center justify-center rounded-full text-slate-500 transition-colors duration-150 hover:bg-slate-900/10 hover:text-slate-900"
                     >
-                      {items.map((p) => {
-                        const isDone = p.status === "done";
-                        const overdue = isPlanOverdue(p);
-                        const span = getEventDaySpanInfo(p, day.key);
-                        const shapeClass =
-                          scope === "week" && span
-                            ? span.position === "start"
-                              ? "rounded-l-full rounded-r-[4px]"
-                              : span.position === "end"
-                                ? "rounded-l-[4px] rounded-r-full"
-                                : "rounded-[4px] opacity-85"
-                            : "rounded-full";
-                        return (
-                          <button
-                            key={`ad-${day.key}-${p.id}`}
-                            type="button"
-                            onClick={() => onEdit(p)}
-                            title={
-                              span ? `${p.title} (Ngày ${span.dayIndex}/${span.totalDays})` : p.title
-                            }
-                            className={`flex w-full items-center gap-1 truncate px-2.5 py-1 text-left text-[11px] font-medium leading-tight transition-all duration-150 hover:-translate-y-px hover:shadow-sm ${shapeClass} ${
-                              isDone
-                                ? "bg-slate-400/20 text-slate-600 line-through"
-                                : overdue
-                                  ? "border border-rose-500/45 bg-rose-500/15 text-rose-800"
-                                  : PRIORITY_META[p.priority].chipClass
-                            }`}
-                          >
-                            {isDone && (
-                              <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white">
-                                <Check className="h-2.5 w-2.5 stroke-[3]" />
-                              </span>
-                            )}
-                            <span className="truncate">
-                              {span ? `${p.title} (${span.dayIndex}/${span.totalDays})` : p.title}
-                            </span>
-                          </button>
-                        );
-                      })}
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                          allDayExpanded ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+                  )}
+                </div>
+
+                {/* Spanning bars grid aligned directly over day columns */}
+                <div
+                  style={{
+                    gridColumn: `2 / ${days.length + 2}`,
+                  }}
+                  className="relative py-1.5"
+                >
+                  {/* Subtle vertical column dividers behind bars */}
+                  {scope === "week" && (
+                    <div className="pointer-events-none absolute inset-0 grid grid-cols-7">
+                      {days.map((day) => (
+                        <div key={`ad-bg-${day.key}`} className="border-l border-slate-900/8" />
+                      ))}
                     </div>
-                  );
-                })}
+                  )}
+
+                  <div
+                    style={{
+                      gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
+                    }}
+                    className="relative grid gap-y-1"
+                  >
+                    {visibleAllDaySegments.map((seg) => {
+                      const p = seg.plan;
+                      const isDone = p.status === "done";
+                      const overdue = isPlanOverdue(p);
+                      const cornerClass = `${seg.clippedStart ? "rounded-l-[2px]" : "rounded-l-md"} ${
+                        seg.clippedEnd ? "rounded-r-[2px]" : "rounded-r-md"
+                      }`;
+                      const barClass = isDone
+                        ? "bg-slate-400/18 text-slate-600 line-through border-l-[3px] border-l-slate-400"
+                        : overdue
+                          ? "bg-rose-500/16 text-rose-900 border-l-[3px] border-l-rose-500"
+                          : (ALL_DAY_BAR_STYLES[p.priority] ?? ALL_DAY_BAR_STYLES[4]);
+
+                      return (
+                        <button
+                          key={`ad-seg-${p.id}`}
+                          type="button"
+                          onClick={() => onEdit(p)}
+                          title={p.title}
+                          style={{
+                            gridColumn: `${seg.startCol + 1} / ${seg.endCol + 2}`,
+                            gridRow: seg.lane + 1,
+                          }}
+                          className={`mx-1 flex h-[22px] min-w-0 items-center gap-1 px-2 text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm ${cornerClass} ${barClass}`}
+                        >
+                          {isDone && (
+                            <span className="flex h-3 w-3 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white">
+                              <Check className="h-2 w-2 stroke-[3]" />
+                            </span>
+                          )}
+                          <span className="truncate">{p.title}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {hasAllDayOverflow && (
+                    <button
+                      type="button"
+                      onClick={() => setAllDayExpanded((prev) => !prev)}
+                      className="mt-1 ml-1 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold text-slate-600 transition-colors duration-150 hover:bg-slate-900/10 hover:text-slate-950"
+                    >
+                      {allDayExpanded ? "Thu gọn" : `+${hiddenAllDayCount} mục khác`}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
