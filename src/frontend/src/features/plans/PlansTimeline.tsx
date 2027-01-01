@@ -124,12 +124,14 @@ export function PlansTimeline({
   }
   const expandedPlans = useMemo(() => {
     const today = new Date();
-    return expandPlansForRange(
-      plans,
-      toLocalDateKey(addDays(today, -7)),
-      toLocalDateKey(addDays(today, 30))
-    );
-  }, [plans]);
+    const monthStart = toLocalDateKey(new Date(year, monthIndex, 1));
+    const monthEnd = toLocalDateKey(new Date(year, monthIndex + 1, 0));
+    const recentStart = toLocalDateKey(addDays(today, -7));
+    const recentEnd = toLocalDateKey(addDays(today, 30));
+    const rangeStart = monthStart < recentStart ? monthStart : recentStart;
+    const rangeEnd = monthEnd > recentEnd ? monthEnd : recentEnd;
+    return expandPlansForRange(plans, rangeStart, rangeEnd);
+  }, [plans, year, monthIndex]);
 
   const { overdueItems, dayRows } = useMemo(() => {
     const now = new Date();
@@ -139,10 +141,9 @@ export function PlansTimeline({
 
     const overdue = expandedPlans.filter((p) => isPlanOverdue(p, now)).sort(comparePlans);
 
-    // If a specific sidebar filter is active (other than "all"), show only matching days or a focused list
+    // Render the full month (day 1 .. end of month) so past days and completed items stay visible above "Hôm Nay"
     const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-    const isCurrentMonth = now.getFullYear() === year && now.getMonth() === monthIndex;
-    const startDay = isCurrentMonth ? now.getDate() : 1;
+    const startDay = 1;
 
     const rows: Array<{
       key: string;
