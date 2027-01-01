@@ -1,13 +1,6 @@
-import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
-import type { Archiver } from "archiver";
+import { ZipArchive } from "archiver";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-
-const require = createRequire(import.meta.url);
-const createZipArchive = require("archiver") as (
-  format: "zip",
-  options?: { zlib?: { level?: number } }
-) => Archiver;
 import { z } from "zod";
 import type { DbClient } from "../../db/pool.js";
 import type { DriveClient } from "../drive/types.js";
@@ -292,7 +285,7 @@ export function registerFolderRoutes(
       };
     });
 
-    const archive = createZipArchive("zip", { zlib: { level: 6 } });
+    const archive = new ZipArchive({ zlib: { level: 6 } });
     const output = new PassThrough();
     archive.pipe(output);
 
