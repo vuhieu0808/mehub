@@ -551,6 +551,7 @@ export function NotesView() {
             onDeleteGroup={(id, name) => void handleDeleteGroup(id, name)}
             onReorderGroups={(fromId, toIdx) => void handleReorderGroups(fromId, toIdx)}
             onCreateNoteInGroup={(name) => void handleInlineCreate(name)}
+            onMoveNoteToGroup={(note, groupName) => void handleMoveNoteToGroup(note, groupName)}
             onUpdateNote={handleInlineUpdate}
             onDeleteNote={handleDeleteNote}
           />

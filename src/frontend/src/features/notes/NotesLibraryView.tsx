@@ -22,6 +22,7 @@ interface NotesLibraryViewProps {
   onDeleteGroup: (groupId: string, name: string) => void;
   onReorderGroups: (fromId: string, toIndex: number) => void;
   onCreateNoteInGroup: (groupName: string | null) => void;
+  onMoveNoteToGroup: (note: NoteItem, groupName: string | null) => void;
   onUpdateNote: (noteId: string, payload: NoteFormPayload) => Promise<boolean>;
   onDeleteNote: (note: NoteItem) => Promise<void>;
 }
@@ -39,11 +40,14 @@ export function NotesLibraryView({
   onDeleteGroup,
   onReorderGroups,
   onCreateNoteInGroup,
+  onMoveNoteToGroup,
   onUpdateNote,
   onDeleteNote,
 }: NotesLibraryViewProps) {
   const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
   const [dragOverGroupId, setDragOverGroupId] = useState<string | null>(null);
+  const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null);
+  const [dragOverNoteGroupKey, setDragOverNoteGroupKey] = useState<string | null>(null);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editingGroupName, setEditingGroupName] = useState("");
   const [colorPopover, setColorPopover] = useState<NoteColorPopoverState | null>(null);
@@ -118,37 +122,48 @@ export function NotesLibraryView({
           </button>
         </div>
 
-        <div className="plans-scroll flex-1 space-y-2 overflow-y-auto">
+        <div className="-mr-1.5 flex-1 space-y-2 overflow-y-auto pr-1.5">
           {groups.map((g, idx) => {
             const active = selectedGroupKey === g.name;
             const count = counts.map.get(g.name) ?? 0;
             const isEditing = editingGroupId === g.id;
-            const isDropTarget = dragOverGroupId === g.id && draggingGroupId !== g.id;
+            const isDropGroupTarget = dragOverGroupId === g.id && draggingGroupId !== g.id;
+            const isDropNoteTarget = Boolean(draggingNoteId) && dragOverNoteGroupKey === g.name;
             return (
               <div
                 key={g.id}
-                draggable={!isEditing}
-                onDragStart={() => {
-                  if (isEditing) return;
-                  setColorPopover(null);
-                  setDraggingGroupId(g.id);
-                }}
                 onDragOver={(e) => {
+                  if (draggingNoteId) {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (dragOverNoteGroupKey !== g.name) setDragOverNoteGroupKey(g.name);
+                    return;
+                  }
                   if (!draggingGroupId) return;
                   e.preventDefault();
                   if (dragOverGroupId !== g.id) setDragOverGroupId(g.id);
                 }}
-                onDragLeave={() => {
+                onDragLeave={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                  if (draggingNoteId && dragOverNoteGroupKey === g.name) {
+                    setDragOverNoteGroupKey(null);
+                  }
                   if (dragOverGroupId === g.id) setDragOverGroupId(null);
                 }}
-                onDrop={() => {
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (draggingNoteId) {
+                    const draggedNote = notes.find((n) => n.id === draggingNoteId);
+                    if (draggedNote && getNoteGroupKey(draggedNote, groups) !== g.name) {
+                      onMoveNoteToGroup(draggedNote, g.name);
+                    }
+                    setDraggingNoteId(null);
+                    setDragOverNoteGroupKey(null);
+                    return;
+                  }
                   if (draggingGroupId && draggingGroupId !== g.id) {
                     onReorderGroups(draggingGroupId, idx);
                   }
-                  setDraggingGroupId(null);
-                  setDragOverGroupId(null);
-                }}
-                onDragEnd={() => {
                   setDraggingGroupId(null);
                   setDragOverGroupId(null);
                 }}
@@ -171,9 +186,11 @@ export function NotesLibraryView({
                   active
                     ? "border-white/90 bg-white/85 shadow-sm"
                     : "border-white/65 bg-white/50"
-                } ${isDropTarget ? "ring-2 ring-dashed ring-sky-500/60" : ""} ${
-                  draggingGroupId === g.id ? "opacity-55" : ""
-                }`}
+                } ${
+                  isDropGroupTarget || isDropNoteTarget
+                    ? "ring-2 ring-dashed ring-sky-500/60"
+                    : ""
+                } ${draggingGroupId === g.id ? "opacity-55" : ""}`}
               >
                 <button
                   type="button"
@@ -233,6 +250,19 @@ export function NotesLibraryView({
                       {count}
                     </span>
                     <span
+                      draggable
+                      onDragStart={(e) => {
+                        e.stopPropagation();
+                        setColorPopover(null);
+                        setDraggingNoteId(null);
+                        setDraggingGroupId(g.id);
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("application/x-mehub-group", g.id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggingGroupId(null);
+                        setDragOverGroupId(null);
+                      }}
                       title="Kéo để sắp xếp nhóm"
                       aria-label={`Di chuyển nhóm ${g.name}`}
                       onClick={(e) => e.stopPropagation()}
@@ -249,6 +279,28 @@ export function NotesLibraryView({
           {counts.ungrouped > 0 && (
             <button
               type="button"
+              onDragOver={(e) => {
+                if (!draggingNoteId) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                if (dragOverNoteGroupKey !== UNGROUPED_KEY) {
+                  setDragOverNoteGroupKey(UNGROUPED_KEY);
+                }
+              }}
+              onDragLeave={(e) => {
+                if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                if (dragOverNoteGroupKey === UNGROUPED_KEY) setDragOverNoteGroupKey(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (!draggingNoteId) return;
+                const draggedNote = notes.find((n) => n.id === draggingNoteId);
+                if (draggedNote && getNoteGroupKey(draggedNote, groups) !== UNGROUPED_KEY) {
+                  onMoveNoteToGroup(draggedNote, null);
+                }
+                setDraggingNoteId(null);
+                setDragOverNoteGroupKey(null);
+              }}
               onClick={() => {
                 onSelectGroup(UNGROUPED_KEY);
                 setMobileStep("list");
@@ -257,6 +309,10 @@ export function NotesLibraryView({
                 selectedGroupKey === UNGROUPED_KEY
                   ? "border-white/90 bg-white/85 shadow-sm"
                   : "border-white/65 bg-white/50"
+              } ${
+                Boolean(draggingNoteId) && dragOverNoteGroupKey === UNGROUPED_KEY
+                  ? "ring-2 ring-dashed ring-sky-500/60"
+                  : ""
               }`}
             >
               <span className="h-3 w-3 shrink-0 rounded-full bg-slate-300" />
@@ -317,13 +373,26 @@ export function NotesLibraryView({
                 <button
                   key={note.id}
                   type="button"
+                  draggable
+                  onDragStart={(e) => {
+                    e.stopPropagation();
+                    setColorPopover(null);
+                    setDraggingGroupId(null);
+                    setDraggingNoteId(note.id);
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("application/x-mehub-note", note.id);
+                  }}
+                  onDragEnd={() => {
+                    setDraggingNoteId(null);
+                    setDragOverNoteGroupKey(null);
+                  }}
                   onClick={() => {
                     onSelectNote(note.id);
                     setMobileStep("editor");
                   }}
-                  className={`glass-surface w-full rounded-2xl p-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] ${
+                  className={`glass-surface w-full cursor-grab rounded-2xl p-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] active:cursor-grabbing ${
                     active ? "ring-2 ring-slate-900/20" : ""
-                  }`}
+                  } ${draggingNoteId === note.id ? "opacity-50" : ""}`}
                 >
                   <div className="flex items-center gap-1.5">
                     {note.isPinned && <Pin className="h-3 w-3 shrink-0 text-rose-500" />}
