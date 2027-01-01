@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { Check, Loader2, Trash2, X } from "lucide-react";
-import { useAnimatedPresence } from "../../components/Motion";
+import { Calendar, Check, Loader2, Plus, Trash2, X } from "lucide-react";
+import { AnimatedPanel, useAnimatedPresence } from "../../components/Motion";
 import type { PlanItem, PlanKind, PlanPriority, PlanStatus } from "../../lib/types";
-import { addDays, fromLocalDateKey, toLocalDateKey } from "./dateUtils";
+import { addDays, endOfLocalDay, fromLocalDateKey, toLocalDateKey } from "./dateUtils";
 import {
   formatShortDateLabel,
   GlassDatePicker,
@@ -80,6 +80,9 @@ export function PlanModal({
   const [selectedGroup, setSelectedGroup] = useState<string>("");
   const [dateKey, setDateKey] = useState(defaultDateKey);
   const [dateChoice, setDateChoice] = useState<DateChoice>("today");
+  const [showStartDatePicker, setShowStartDatePicker] = useState(false);
+  const [endDateKey, setEndDateKey] = useState("");
+  const [showEndDatePicker, setShowEndDatePicker] = useState(false);
   const [timeStr, setTimeStr] = useState("");
   const [endTimeStr, setEndTimeStr] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
@@ -111,6 +114,15 @@ export function PlanModal({
       const key = anchor ? toLocalDateKey(new Date(anchor)) : "";
       setDateKey(key || defaultDateKey);
       setDateChoice(key ? resolveChoiceFromKey(key) : "none");
+      setShowStartDatePicker(false);
+      if (initialPlan.kind === "event" && initialPlan.endAt) {
+        const parsedEnd = new Date(initialPlan.endAt);
+        const endKey = Number.isNaN(parsedEnd.getTime()) ? "" : toLocalDateKey(parsedEnd);
+        setEndDateKey(endKey && key && endKey > key ? endKey : "");
+      } else {
+        setEndDateKey("");
+      }
+      setShowEndDatePicker(false);
       setTimeStr(initialPlan.allDay ? "" : formatTimeInput(anchor));
       setEndTimeStr(initialPlan.allDay ? "" : formatTimeInput(initialPlan.endAt));
     } else {
@@ -122,6 +134,9 @@ export function PlanModal({
       setSelectedGroup(defaultGroup ?? "");
       setDateKey(defaultDateKey);
       setDateChoice(defaultDateKey ? resolveChoiceFromKey(defaultDateKey) : "none");
+      setShowStartDatePicker(false);
+      setEndDateKey("");
+      setShowEndDatePicker(false);
       setTimeStr("");
       setEndTimeStr("");
     }
@@ -143,12 +158,59 @@ export function PlanModal({
   const { shouldRender, isExiting } = useAnimatedPresence(open, 180);
   if (!shouldRender) return null;
 
+  const TIME_RANGE_ERROR = "Giờ kết thúc phải sau hoặc bằng giờ bắt đầu.";
+
+  function isSameDay(startKey: string, endKey: string): boolean {
+    return !endKey || endKey === startKey;
+  }
+
+  function validateTimeRange(
+    nextStart: string,
+    nextEnd: string,
+    startKey = dateKey,
+    endKey = endDateKey
+  ) {
+    if (
+      kind === "event" &&
+      isSameDay(startKey, endKey) &&
+      nextStart &&
+      nextEnd &&
+      nextEnd < nextStart
+    ) {
+      setLocalError(TIME_RANGE_ERROR);
+      return false;
+    }
+    setLocalError((prev) => (prev === TIME_RANGE_ERROR ? null : prev));
+    return true;
+  }
+
   function pickDateChoice(choice: DateChoice) {
+    if (choice === "other") {
+      setShowEndDatePicker(false);
+      if (dateChoice === "other") {
+        setShowStartDatePicker((prev) => !prev);
+      } else {
+        setDateChoice("other");
+        setShowStartDatePicker(true);
+      }
+      return;
+    }
     setDateChoice(choice);
-    if (choice === "today") setDateKey(todayKey);
-    if (choice === "tomorrow") setDateKey(tomorrowKey);
-    if (choice === "after") setDateKey(afterKey);
+    setShowStartDatePicker(false);
+    let nextDateKey = dateKey;
+    if (choice === "today") nextDateKey = todayKey;
+    if (choice === "tomorrow") nextDateKey = tomorrowKey;
+    if (choice === "after") nextDateKey = afterKey;
+    if (choice === "today" || choice === "tomorrow" || choice === "after") {
+      setDateKey(nextDateKey);
+      if (endDateKey && nextDateKey > endDateKey) {
+        setEndDateKey(nextDateKey);
+      }
+      setLocalError(null);
+    }
     if (choice === "none") {
+      setShowEndDatePicker(false);
+      setEndDateKey("");
       setTimeStr("");
       setEndTimeStr("");
     }
@@ -164,7 +226,7 @@ export function PlanModal({
     }
 
     const hasDate = dateChoice !== "none" && Boolean(dateKey);
-    const allDay = !timeStr;
+    const allDay = !timeStr && !(kind === "event" && endTimeStr);
 
     let startAt: string | null = null;
     let endAt: string | null = null;
@@ -175,8 +237,16 @@ export function PlanModal({
         setLocalError("Sự kiện bắt buộc phải có ngày bắt đầu.");
         return;
       }
+      if (endDateKey && endDateKey < dateKey) {
+        setLocalError("Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.");
+        return;
+      }
       startAt = combineDateAndTime(dateKey, timeStr);
-      if (!allDay && endTimeStr) {
+      if (endDateKey && endDateKey > dateKey) {
+        endAt = allDay
+          ? endOfLocalDay(fromLocalDateKey(endDateKey)).toISOString()
+          : combineDateAndTime(endDateKey, endTimeStr || timeStr);
+      } else if (!allDay && endTimeStr) {
         endAt = combineDateAndTime(dateKey, endTimeStr);
         if (Date.parse(endAt) < Date.parse(startAt)) {
           setLocalError("Giờ kết thúc phải sau hoặc bằng giờ bắt đầu.");
@@ -285,7 +355,7 @@ export function PlanModal({
                       className={`inline-flex flex-1 items-center justify-center gap-1 rounded-2xl border py-2 text-xs font-semibold transition ${
                         active
                           ? p.buttonActiveClass
-                          : "border-white/60 bg-white/45 text-slate-700 hover:bg-white/75"
+                          : "border-white/60 bg-white/45 text-slate-700 hover:border-slate-900/20 hover:bg-slate-900/8 hover:text-slate-900"
                       }`}
                     >
                       <span className={`h-2 w-2 rounded-full ${p.dotClass}`} />
@@ -323,6 +393,10 @@ export function PlanModal({
                         setDateChoice(resolveChoiceFromKey(defaultDateKey || todayKey));
                         setDateKey(defaultDateKey || todayKey);
                       }
+                      if (next === "task") {
+                        setEndDateKey("");
+                        setShowEndDatePicker(false);
+                      }
                     }}
                     className="text-[11px] font-semibold text-sky-700 hover:underline"
                   >
@@ -331,23 +405,25 @@ export function PlanModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-0.5 rounded-full border border-white/65 bg-white/55 p-1">
+              <div className="grid grid-cols-[repeat(3,minmax(0,1fr))_auto] gap-0.5 rounded-full border border-white/65 bg-white/55 p-1">
                 {(
                   [
                     ["today", "Hôm nay"],
                     ["tomorrow", "Ngày mai"],
                     ["after", "Ngày mốt"],
-                    ["other", dateChoice === "other" ? formatShortDateLabel(dateKey).slice(0, 5) : "Ngày khác"],
+                    ["other", dateChoice === "other" ? formatShortDateLabel(dateKey) : "Ngày khác"],
                   ] as const
                 ).map(([choice, label]) => (
                   <button
                     key={choice}
                     type="button"
                     onClick={() => pickDateChoice(choice)}
-                    className={`rounded-full px-1 py-1.5 text-[11px] font-semibold transition ${
+                    className={`whitespace-nowrap rounded-full py-1.5 text-[11px] font-semibold transition ${
+                      choice === "other" ? "px-2.5" : "px-1"
+                    } ${
                       dateChoice === choice
                         ? "bg-slate-900 text-white shadow-sm"
-                        : "text-slate-700 hover:bg-white/60"
+                        : "text-slate-700 hover:bg-slate-900/10 hover:text-slate-950"
                     }`}
                   >
                     {label}
@@ -355,13 +431,90 @@ export function PlanModal({
                 ))}
               </div>
 
-              {dateChoice === "other" && (
-                <GlassDatePicker value={dateKey} onChange={setDateKey} />
-              )}
+              <AnimatedPanel open={dateChoice === "other" && showStartDatePicker}>
+                <GlassDatePicker
+                  value={dateKey}
+                  onChange={(nextKey) => {
+                    setDateKey(nextKey);
+                    setDateChoice(resolveChoiceFromKey(nextKey));
+                    if (endDateKey && nextKey > endDateKey) {
+                      setEndDateKey(nextKey);
+                    }
+                    setLocalError(null);
+                    setShowStartDatePicker(false);
+                  }}
+                />
+              </AnimatedPanel>
               {dateChoice === "none" && (
                 <p className="mt-1.5 text-xs text-slate-500">
                   Lưu vào nhóm trong Kho công việc (không gắn ngày).
                 </p>
+              )}
+
+              {kind === "event" && dateChoice !== "none" && (
+                <div className="mt-3">
+                  <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                    Ngày kết thúc
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {endDateKey ? (
+                      <div className="inline-flex items-center gap-1 rounded-full border border-white/65 bg-white/60 p-0.5 pl-3 shadow-[0_2px_8px_-4px_rgba(15,23,42,0.12)] transition hover:bg-white/80">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowStartDatePicker(false);
+                            setShowEndDatePicker((prev) => !prev);
+                          }}
+                          className="inline-flex items-center gap-1.5 py-1 text-xs font-semibold text-slate-800"
+                        >
+                          <Calendar className="h-3.5 w-3.5 text-sky-600" />
+                          <span>{formatShortDateLabel(endDateKey)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEndDateKey("");
+                            setShowEndDatePicker(false);
+                            validateTimeRange(timeStr, endTimeStr, dateKey, "");
+                          }}
+                          aria-label="Bỏ ngày kết thúc"
+                          className="flex h-6 w-6 items-center justify-center rounded-full text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-700"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowStartDatePicker(false);
+                          const nextEnd = toLocalDateKey(addDays(fromLocalDateKey(dateKey), 1));
+                          setEndDateKey(nextEnd);
+                          setShowEndDatePicker(true);
+                          validateTimeRange(timeStr, endTimeStr, dateKey, nextEnd);
+                        }}
+                        className="glass-control inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition-all duration-150 hover:-translate-y-px hover:shadow-sm"
+                      >
+                        <Plus className="h-3.5 w-3.5 text-sky-600" />
+                        <span>Thêm ngày kết thúc</span>
+                      </button>
+                    )}
+                  </div>
+                  <AnimatedPanel open={Boolean(showEndDatePicker && endDateKey)}>
+                    <GlassDatePicker
+                      value={endDateKey}
+                      onChange={(nextKey) => {
+                        if (nextKey < dateKey) {
+                          setLocalError("Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.");
+                          return;
+                        }
+                        setEndDateKey(nextKey);
+                        setShowEndDatePicker(false);
+                        validateTimeRange(timeStr, endTimeStr, dateKey, nextKey);
+                      }}
+                    />
+                  </AnimatedPanel>
+                </div>
               )}
             </div>
 
@@ -375,17 +528,27 @@ export function PlanModal({
                 value={timeStr}
                 disabled={dateChoice === "none"}
                 placeholder="Chọn giờ"
-                onChange={setTimeStr}
+                onChange={(nextTime) => {
+                  setTimeStr(nextTime);
+                  validateTimeRange(nextTime, endTimeStr);
+                }}
               />
-              {kind === "event" && timeStr && (
+              {kind === "event" && dateChoice !== "none" && (
                 <div className="mt-2">
                   <p className="mb-1 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
-                    Kết thúc
+                    Giờ kết thúc
                   </p>
                   <GlassTimePicker
                     value={endTimeStr}
-                    placeholder="Giờ kết thúc"
-                    onChange={setEndTimeStr}
+                    placeholder="Chọn giờ"
+                    onChange={(nextTime) => {
+                      const effectiveStart = nextTime && !timeStr ? "09:00" : timeStr;
+                      setEndTimeStr(nextTime);
+                      if (nextTime && !timeStr) {
+                        setTimeStr("09:00");
+                      }
+                      validateTimeRange(effectiveStart, nextTime);
+                    }}
                   />
                 </div>
               )}

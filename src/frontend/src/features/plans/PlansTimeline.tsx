@@ -3,6 +3,7 @@ import { AlertCircle, Plus } from "lucide-react";
 import type { PlanItem } from "../../lib/types";
 import {
   comparePlans,
+  getEventDaySpanInfo,
   isPlanOverdue,
   planOccursOnDateKey,
   toLocalDateKey,
@@ -253,21 +254,25 @@ export function PlansTimeline({
                   <p className="text-sm text-slate-500">Không có lời nhắc</p>
                 ) : (
                   <div className="space-y-2">
-                    {row.items.map((plan) => (
-                      <PlanCard
-                        key={plan.id}
-                        plan={plan}
-                        draggable
-                        isDragging={dragState?.plan.id === plan.id}
-                        onDragStart={(e) => handleCardDragStart(e, plan, row.key)}
-                        onDragEnd={handleCardDragEnd}
-                        onToggleDone={onToggleDone}
-                        onToggleStar={onToggleStar}
-                        onMoveToDate={onMoveToDate}
-                        onEdit={onEdit}
-                        onDelete={onDelete}
-                      />
-                    ))}
+                    {row.items.map((plan) => {
+                      const span = getEventDaySpanInfo(plan, row.key);
+                      return (
+                        <PlanCard
+                          key={plan.id}
+                          plan={plan}
+                          daySpanLabel={span ? `Ngày ${span.dayIndex}/${span.totalDays}` : null}
+                          draggable
+                          isDragging={dragState?.plan.id === plan.id}
+                          onDragStart={(e) => handleCardDragStart(e, plan, row.key)}
+                          onDragEnd={handleCardDragEnd}
+                          onToggleDone={onToggleDone}
+                          onToggleStar={onToggleStar}
+                          onMoveToDate={onMoveToDate}
+                          onEdit={onEdit}
+                          onDelete={onDelete}
+                        />
+                      );
+                    })}
                   </div>
                 )}
               </div>

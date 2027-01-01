@@ -7,6 +7,7 @@ import {
   buildMonthGrid,
   comparePlans,
   fromLocalDateKey,
+  getEventDaySpanInfo,
   isPlanOverdue,
   planOccursOnDateKey,
 } from "./dateUtils";
@@ -345,6 +346,14 @@ export function PlansMonthGrid({
                     {items.slice(0, visibleDesktopCount).map((p) => {
                       const isDragging = dragState?.plan.id === p.id;
                       const overdue = isPlanOverdue(p);
+                      const span = getEventDaySpanInfo(p, cell.key);
+                      const shapeClass = span
+                        ? span.position === "start"
+                          ? "rounded-l-full rounded-r-[4px]"
+                          : span.position === "end"
+                            ? "rounded-l-[4px] rounded-r-full"
+                            : "rounded-[4px] opacity-85"
+                        : "rounded-full";
                       return (
                         <button
                           key={p.id}
@@ -356,7 +365,10 @@ export function PlansMonthGrid({
                             e.stopPropagation();
                             onEdit(p);
                           }}
-                          className={`block w-full shrink-0 cursor-grab truncate rounded-full px-2 py-[3px] text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm active:cursor-grabbing ${
+                          title={
+                            span ? `${p.title} (Ngày ${span.dayIndex}/${span.totalDays})` : p.title
+                          }
+                          className={`block w-full shrink-0 cursor-grab truncate px-2 py-[3px] text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm active:cursor-grabbing ${shapeClass} ${
                             isDragging ? "opacity-45" : ""
                           } ${
                             p.status === "done"
@@ -366,7 +378,7 @@ export function PlansMonthGrid({
                                 : PRIORITY_META[p.priority].chipClass
                           }`}
                         >
-                          {p.title}
+                          {span ? `${p.title} (${span.dayIndex}/${span.totalDays})` : p.title}
                         </button>
                       );
                     })}
@@ -422,7 +434,9 @@ export function PlansMonthGrid({
             <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
               {renderedOverflow.items.map((p) => {
                 const isDone = p.status === "done";
+                const overdue = isPlanOverdue(p);
                 const isDragging = dragState?.plan.id === p.id;
+                const span = getEventDaySpanInfo(p, renderedOverflow.dateKey);
                 return (
                   <button
                     key={p.id}
@@ -441,7 +455,9 @@ export function PlansMonthGrid({
                     } ${
                       isDone
                         ? "bg-slate-400/20 text-slate-600 line-through"
-                        : PRIORITY_META[p.priority].chipClass
+                        : overdue
+                          ? "border border-rose-500/45 bg-rose-500/15 text-rose-800"
+                          : PRIORITY_META[p.priority].chipClass
                     }`}
                   >
                     {isDone && (
@@ -449,7 +465,9 @@ export function PlansMonthGrid({
                         <Check className="h-2.5 w-2.5 stroke-[3]" />
                       </span>
                     )}
-                    <span className="truncate">{p.title}</span>
+                    <span className="truncate">
+                      {span ? `${p.title} (${span.dayIndex}/${span.totalDays})` : p.title}
+                    </span>
                   </button>
                 );
               })}
@@ -534,17 +552,21 @@ export function PlansMonthGrid({
                   </div>
                 ) : (
                   <div className="space-y-2.5">
-                    {items.map((plan) => (
-                      <PlanCard
-                        key={plan.id}
-                        plan={plan}
-                        onToggleDone={onToggleDone}
-                        onToggleStar={onToggleStar}
-                        onMoveToDate={onMoveToDate}
-                        onDelete={onDelete}
-                        onEdit={onEdit}
-                      />
-                    ))}
+                    {items.map((plan) => {
+                      const span = getEventDaySpanInfo(plan, renderedDayKey);
+                      return (
+                        <PlanCard
+                          key={plan.id}
+                          plan={plan}
+                          daySpanLabel={span ? `Ngày ${span.dayIndex}/${span.totalDays}` : null}
+                          onToggleDone={onToggleDone}
+                          onToggleStar={onToggleStar}
+                          onMoveToDate={onMoveToDate}
+                          onDelete={onDelete}
+                          onEdit={onEdit}
+                        />
+                      );
+                    })}
                   </div>
                 )}
               </div>

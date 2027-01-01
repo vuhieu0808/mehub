@@ -24,6 +24,7 @@ import {
   toLocalDateKey,
 } from "./dateUtils";
 import { GlassDatePicker } from "./GlassPickers";
+import { PRIORITY_META } from "./priority";
 
 export type SidebarTab = "backlog" | "reminder";
 
@@ -411,14 +412,18 @@ export function PlansSidebar({
             {items.map((plan) => {
               const isDone = plan.status === "done";
               const isStarred = plan.priority === 1 || plan.priority === 2;
+              const overdue = isPlanOverdue(plan);
+              const meta = PRIORITY_META[plan.priority];
               const dateLabel = formatShortVN(plan.kind === "task" ? plan.dueAt : plan.startAt);
               return (
                 <div
                   key={`${key}-${plan.id}`}
                   onClick={() => onEdit(plan)}
-                  className={`flex cursor-pointer items-center gap-2 rounded-2xl border border-white/60 bg-white/50 px-2.5 py-2 transition hover:bg-white/70 ${
-                    isDone ? "opacity-65" : ""
-                  }`}
+                  className={`flex cursor-pointer items-center gap-2 rounded-2xl border px-2.5 py-2 transition-all duration-150 hover:-translate-y-px hover:shadow-sm ${
+                    overdue
+                      ? "border-rose-500/35 border-l-[3px] border-l-rose-500 bg-rose-500/8"
+                      : `border-white/60 bg-white/50 hover:bg-white/70 ${meta.borderClass}`
+                  } ${isDone ? "opacity-65" : ""}`}
                 >
                   <button
                     type="button"
@@ -427,25 +432,44 @@ export function PlansSidebar({
                       onToggleDone(plan);
                     }}
                     aria-label={isDone ? "Đánh dấu chưa xong" : "Đánh dấu xong"}
-                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition ${
                       isDone
                         ? "border-emerald-700 bg-emerald-700 text-white"
-                        : "border-slate-500 bg-white/60 hover:border-slate-900"
+                        : overdue
+                          ? "border-rose-500 bg-white/60 text-rose-600"
+                          : `${meta.ringClass} bg-white/60`
                     }`}
                   >
                     {isDone && <Check className="h-2.5 w-2.5 stroke-[3]" />}
                   </button>
 
                   <div className="min-w-0 flex-1">
-                    <p
-                      className={`truncate text-xs font-medium ${
-                        isDone ? "text-slate-600 line-through" : "text-slate-900"
-                      }`}
-                    >
-                      {plan.title}
-                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <p
+                        className={`min-w-0 truncate text-xs font-medium ${
+                          isDone ? "text-slate-600 line-through" : "text-slate-900"
+                        }`}
+                      >
+                        {plan.title}
+                      </p>
+                      <span
+                        className={`inline-flex shrink-0 items-center rounded-full border px-1.5 py-[1px] text-[9px] font-semibold leading-none ${
+                          overdue
+                            ? "border-rose-500/30 bg-rose-500/15 text-rose-700"
+                            : meta.badgeClass
+                        }`}
+                      >
+                        {meta.code}
+                      </span>
+                    </div>
                     {dateLabel && (
-                      <p className="truncate text-[10px] text-slate-600">{dateLabel}</p>
+                      <p
+                        className={`truncate text-[10px] ${
+                          overdue ? "font-medium text-rose-700" : "text-slate-600"
+                        }`}
+                      >
+                        {dateLabel}
+                      </p>
                     )}
                   </div>
 
@@ -700,27 +724,37 @@ export function PlansSidebar({
 
                       {isOpen && group.items.length > 0 && (
                         <div className="animate-rise-in space-y-1.5">
-                          {group.items.map((plan) => (
-                            <div
-                              key={plan.id}
-                              onClick={() => onEdit(plan)}
-                              className="flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-white/60 bg-white/50 px-3 py-2 transition hover:bg-white/75"
-                            >
-                              <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-900">
-                                {plan.title}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={(e) => openActionMenu(e, plan, "backlog")}
-                                onMouseEnter={(e) => openActionMenu(e, plan, "backlog")}
-                                onMouseLeave={scheduleCloseMenu}
-                                aria-label="Lên lịch hoặc tùy chọn"
-                                className="shrink-0 rounded-full p-1 text-slate-600 transition hover:bg-white/75 hover:text-slate-900"
+                          {group.items.map((plan) => {
+                            const meta = PRIORITY_META[plan.priority];
+                            return (
+                              <div
+                                key={plan.id}
+                                onClick={() => onEdit(plan)}
+                                className={`flex cursor-pointer items-center justify-between gap-2 rounded-2xl border border-white/60 bg-white/50 px-3 py-2 transition-all duration-150 hover:-translate-y-px hover:bg-white/75 hover:shadow-sm ${meta.borderClass}`}
                               >
-                                <ArrowRight className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ))}
+                                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                  <span className="min-w-0 truncate text-xs font-medium text-slate-900">
+                                    {plan.title}
+                                  </span>
+                                  <span
+                                    className={`inline-flex shrink-0 items-center rounded-full border px-1.5 py-[1px] text-[9px] font-semibold leading-none ${meta.badgeClass}`}
+                                  >
+                                    {meta.code}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => openActionMenu(e, plan, "backlog")}
+                                  onMouseEnter={(e) => openActionMenu(e, plan, "backlog")}
+                                  onMouseLeave={scheduleCloseMenu}
+                                  aria-label="Lên lịch hoặc tùy chọn"
+                                  className="shrink-0 rounded-full p-1 text-slate-600 transition hover:bg-white/75 hover:text-slate-900"
+                                >
+                                  <ArrowRight className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -862,7 +896,7 @@ export function PlansSidebar({
                   onMoveToDate(renderedMenu.plan, todayKey);
                   setMenu(null);
                 }}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8"
               >
                 <ArrowRight className="h-4 w-4 text-slate-600" />
                 <span>
@@ -876,7 +910,7 @@ export function PlansSidebar({
                   onMoveToDate(renderedMenu.plan, tomorrowKey);
                   setMenu(null);
                 }}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8"
               >
                 <History className="h-4 w-4 text-slate-600" />
                 <span>Chuyển sang ngày mai</span>
@@ -887,7 +921,7 @@ export function PlansSidebar({
                 onClick={() =>
                   setMenu((prev) => (prev ? { ...prev, pickingDate: true } : null))
                 }
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8"
               >
                 <Calendar className="h-4 w-4 text-slate-600" />
                 <span>Chuyển sang ngày khác</span>
@@ -900,7 +934,7 @@ export function PlansSidebar({
                     onMoveToDate(renderedMenu.plan, null);
                     setMenu(null);
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-white/70"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-all duration-150 hover:translate-x-0.5 hover:bg-slate-900/8"
                 >
                   <Undo2 className="h-4 w-4 text-slate-600" />
                   <span>Chuyển về kho công việc</span>
@@ -915,7 +949,7 @@ export function PlansSidebar({
                   onDelete(renderedMenu.plan);
                   setMenu(null);
                 }}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left font-semibold text-rose-600 transition hover:bg-rose-500/12"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left font-semibold text-rose-600 transition-all duration-150 hover:translate-x-0.5 hover:bg-rose-500/15"
               >
                 <Trash2 className="h-4 w-4" />
                 <span>{renderedMenu.mode === "backlog" ? "Xoá công việc" : "Xoá lời nhắc"}</span>

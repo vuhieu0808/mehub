@@ -3,11 +3,9 @@ import {
   ExternalLink,
   Link2,
   Loader2,
-  Pencil,
   Plus,
   Search,
   Tag,
-  Trash2,
   X,
 } from "lucide-react";
 import { ApiError, apiFetch } from "../../lib/api";
@@ -52,7 +50,6 @@ export function LinksView() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -171,19 +168,21 @@ export function LinksView() {
     }
   }
 
-  async function handleDelete(linkId: string) {
-    setDeletingId(linkId);
+  async function handleDelete(link: LinkItem) {
+    setDeletingId(link.id);
     setActionError(null);
+    setFormError(null);
     try {
-      await apiFetch<void>(`/api/links/${linkId}`, { method: "DELETE" });
-      setLinks((prev) => prev.filter((item) => item.id !== linkId));
-      setConfirmDeleteId(null);
-      if (editingLink?.id === linkId) {
+      await apiFetch<void>(`/api/links/${link.id}`, { method: "DELETE" });
+      setLinks((prev) => prev.filter((item) => item.id !== link.id));
+      if (editingLink?.id === link.id) {
         setIsFormOpen(false);
         setEditingLink(null);
       }
     } catch (err) {
-      setActionError(mapLinkError(err, "Không thể xóa liên kết."));
+      const msg = mapLinkError(err, "Không thể xóa liên kết.");
+      setFormError(msg);
+      setActionError(msg);
     } finally {
       setDeletingId(null);
     }
@@ -352,14 +351,21 @@ export function LinksView() {
         <div className="grid gap-3">
           {displayedLinks.map((link) => {
             const safeUrl = isValidHttpUrl(link.url) ? link.url : null;
-            const isDeleting = deletingId === link.id;
-            const isConfirmingDelete = confirmDeleteId === link.id;
             const trimmedDescription = link.description?.trim();
 
             return (
               <article
                 key={link.id}
-                className="glass-surface rounded-[24px] p-5 transition hover:bg-white/80"
+                role="button"
+                tabIndex={0}
+                onClick={() => openEditForm(link)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openEditForm(link);
+                  }
+                }}
+                className="glass-surface min-w-0 cursor-pointer overflow-hidden rounded-[24px] p-5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)]"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
@@ -368,6 +374,7 @@ export function LinksView() {
                         href={safeUrl}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
                         className="inline-flex max-w-full items-center gap-1.5 text-base font-semibold text-sky-800 hover:text-sky-600 hover:underline"
                       >
                         <span className="truncate">{link.title}</span>
@@ -381,67 +388,22 @@ export function LinksView() {
                     <p className="mt-0.5 truncate text-xs text-slate-500">{link.url}</p>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    {safeUrl && (
-                      <a
-                        href={safeUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="glass-control inline-flex items-center gap-1 rounded-full border-sky-200/80 bg-sky-50/75 px-3 py-1.5 text-xs font-medium text-sky-800 hover:bg-sky-100/90"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Mở</span>
-                      </a>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => openEditForm(link)}
-                      disabled={isDeleting}
-                      aria-label={`Sửa liên kết ${link.title}`}
-                      className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-50"
+                  {safeUrl && (
+                    <a
+                      href={safeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="glass-control inline-flex shrink-0 items-center gap-1 rounded-full border-sky-200/80 bg-sky-50/75 px-3 py-1.5 text-xs font-medium text-sky-800 transition-all duration-150 hover:-translate-y-px hover:bg-sky-100/90 hover:shadow-sm"
                     >
-                      <Pencil className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Sửa</span>
-                    </button>
-
-                    {isConfirmingDelete ? (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(link.id)}
-                          disabled={isDeleting}
-                          className="glass-btn-coral inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-60"
-                        >
-                          {isDeleting && <Loader2 className="h-3 w-3 animate-spin" />}
-                          <span>Xác nhận</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          disabled={isDeleting}
-                          className="glass-control rounded-full px-2.5 py-1.5 text-xs font-medium text-slate-700"
-                        >
-                          Hủy
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(link.id)}
-                        disabled={isDeleting}
-                        aria-label={`Xóa liên kết ${link.title}`}
-                        className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-rose-600 disabled:opacity-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Xóa</span>
-                      </button>
-                    )}
-                  </div>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Mở</span>
+                    </a>
+                  )}
                 </div>
 
                 {trimmedDescription && (
-                  <p className="mt-2.5 text-sm whitespace-pre-wrap break-words text-slate-700">
+                  <p className="mt-2.5 line-clamp-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-700">
                     {trimmedDescription}
                   </p>
                 )}
@@ -453,9 +415,10 @@ export function LinksView() {
                         <button
                           key={tag}
                           type="button"
-                          onClick={() =>
-                            setSelectedTag((prev) => (prev === tag ? null : tag))
-                          }
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedTag((prev) => (prev === tag ? null : tag));
+                          }}
                           className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
                             selectedTag === tag
                               ? "glass-btn-primary"
@@ -483,9 +446,11 @@ export function LinksView() {
         open={isFormOpen}
         initialLink={editingLink}
         saving={saving}
+        deleting={Boolean(editingLink && deletingId === editingLink.id)}
         error={formError}
         onClose={closeForm}
         onSave={handleSaveLink}
+        onDelete={handleDelete}
       />
     </div>
   );

@@ -106,6 +106,7 @@ Tất cả animation đều tôn trọng `@media (prefers-reduced-motion: reduce
 5. **Không animate `opacity`/`transform` ở thẻ cha chứa `.glass-surface`:** Dùng class `.tab-enter` ở cha để CSS animate trực tiếp từng `.glass-surface`/`.glass-chrome`.
 6. **Chống tràn ở ô lưới cố định:** Với ô grid chiều cao động (như Lịch tháng), luôn có `overflow-hidden` và tính số lượng chip theo chiều cao hàng (`ResizeObserver`) để chữ `+N mục khác` không tràn qua viền.
 7. **Nhấn mạnh tương tác bàn phím & mobile:** Mọi hover-to-open hoặc nút ẩn khi hover (`md:opacity-0 md:group-hover/cell:opacity-100`) đều phải có `focus-within` / `focus-visible` và hiển thị sẵn hoặc thao tác được bằng chạm trên mobile.
+8. **Không dùng `hover:bg-white/*` bên trong `.glass-popover` (modal/popup):** Nền `.glass-popover` vốn đã là trắng `0.86`, nên hover màu trắng sẽ **gần như vô hình**. Với button/link/option/ngày/giờ bên trong modal hoặc popover, **luôn dùng tông tối nhẹ `hover:bg-slate-900/8` (hoặc `/10`)** kèm viền `hover:border-slate-900/16` (`.glass-popover button.glass-control:hover` trong `index.css` đã áp dụng sẵn). Với `input`/`textarea` bên trong popover, giữ nền trắng sáng (`0.98`) và chỉ đậm viền (`border-slate-900/20`).
 
 ---
 
