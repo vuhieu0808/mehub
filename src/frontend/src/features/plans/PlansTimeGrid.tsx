@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import type { PlanItem } from "../../lib/types";
 import {
@@ -25,7 +25,15 @@ interface PlansTimeGridProps {
   onSelectDate: (dateKey: string) => void;
   onOpenDay?: (dateKey: string) => void;
   onEdit: (plan: PlanItem) => void;
+  onMoveToDate?: (plan: PlanItem, dateKey: string) => void;
+  onMoveToDateTime?: (plan: PlanItem, dateKey: string, hour: number, minute: number) => void;
   onQuickAdd: (dateKey: string) => void;
+}
+
+interface SlotDropTarget {
+  dateKey: string;
+  hour: number;
+  minute: number;
 }
 
 interface PositionedItem {
@@ -243,11 +251,78 @@ export function PlansTimeGrid({
   onSelectDate,
   onOpenDay,
   onEdit,
+  onMoveToDate,
+  onMoveToDateTime,
   onQuickAdd,
 }: PlansTimeGridProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [allDayExpanded, setAllDayExpanded] = useState(false);
+  const [draggingPlan, setDraggingPlan] = useState<PlanItem | null>(null);
+  const [slotDropTarget, setSlotDropTarget] = useState<SlotDropTarget | null>(null);
+  const [allDayDropKey, setAllDayDropKey] = useState<string | null>(null);
+
+  function handlePlanDragStart(e: DragEvent<HTMLElement>, plan: PlanItem) {
+    e.stopPropagation();
+    e.dataTransfer.setData("text/plain", plan.id);
+    e.dataTransfer.effectAllowed = "move";
+    setDraggingPlan(plan);
+  }
+
+  function handlePlanDragEnd() {
+    setDraggingPlan(null);
+    setSlotDropTarget(null);
+    setAllDayDropKey(null);
+  }
+
+  function getMinuteFromSlotEvent(e: DragEvent<HTMLElement>): number {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relY = e.clientY - rect.top;
+    return relY >= rect.height / 2 ? 30 : 0;
+  }
+
+  function handleSlotDragOver(e: DragEvent<HTMLElement>, dateKey: string, hour: number) {
+    if (!draggingPlan) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const minute = getMinuteFromSlotEvent(e);
+    if (
+      !slotDropTarget ||
+      slotDropTarget.dateKey !== dateKey ||
+      slotDropTarget.hour !== hour ||
+      slotDropTarget.minute !== minute
+    ) {
+      setSlotDropTarget({ dateKey, hour, minute });
+    }
+    if (allDayDropKey) setAllDayDropKey(null);
+  }
+
+  function handleSlotDrop(e: DragEvent<HTMLElement>, dateKey: string, hour: number) {
+    if (!draggingPlan) return;
+    e.preventDefault();
+    const minute = getMinuteFromSlotEvent(e);
+    const plan = draggingPlan;
+    handlePlanDragEnd();
+    onMoveToDateTime?.(plan, dateKey, hour, minute);
+    onSelectDate(dateKey);
+  }
+
+  function handleAllDayDragOver(e: DragEvent<HTMLElement>, dateKey: string) {
+    if (!draggingPlan) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (allDayDropKey !== dateKey) setAllDayDropKey(dateKey);
+    if (slotDropTarget) setSlotDropTarget(null);
+  }
+
+  function handleAllDayDrop(e: DragEvent<HTMLElement>, dateKey: string) {
+    if (!draggingPlan) return;
+    e.preventDefault();
+    const plan = draggingPlan;
+    handlePlanDragEnd();
+    onMoveToDate?.(plan, dateKey);
+    onSelectDate(dateKey);
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
@@ -446,14 +521,32 @@ export function PlansTimeGrid({
                   }}
                   className="relative py-1.5"
                 >
-                  {/* Subtle vertical column dividers behind bars */}
-                  {scope === "week" && (
-                    <div className="pointer-events-none absolute inset-0 grid grid-cols-7">
-                      {days.map((day) => (
-                        <div key={`ad-bg-${day.key}`} className="border-l border-slate-900/8" />
-                      ))}
-                    </div>
-                  )}
+                  {/* Subtle vertical column dividers + drop targets for all-day drag-and-drop */}
+                  <div
+                    style={{
+                      gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
+                    }}
+                    className="absolute inset-0 grid"
+                  >
+                    {days.map((day) => {
+                      const isDropOver = Boolean(draggingPlan && allDayDropKey === day.key);
+                      return (
+                        <div
+                          key={`ad-bg-${day.key}`}
+                          onDragOver={(e) => handleAllDayDragOver(e, day.key)}
+                          onDragLeave={(e) => {
+                            if (!e.currentTarget.contains(e.relatedTarget as Node | null) && allDayDropKey === day.key) {
+                              setAllDayDropKey(null);
+                            }
+                          }}
+                          onDrop={(e) => handleAllDayDrop(e, day.key)}
+                          className={`transition-colors duration-150 ${
+                            scope === "week" ? "border-l border-slate-900/8" : ""
+                          } ${isDropOver ? "bg-sky-500/18 ring-2 ring-inset ring-sky-500/70" : ""}`}
+                        />
+                      );
+                    })}
+                  </div>
 
                   {/* Smoothly animated height wrapper for expand/collapse */}
                   <div
@@ -489,13 +582,18 @@ export function PlansTimeGrid({
                           <button
                             key={`ad-seg-${p.id}`}
                             type="button"
+                            draggable
+                            onDragStart={(e) => handlePlanDragStart(e, p)}
+                            onDragEnd={handlePlanDragEnd}
                             onClick={() => onEdit(p)}
                             title={p.title}
                             style={{
                               gridColumn: `${seg.startCol + 1} / ${seg.endCol + 2}`,
                               gridRow: seg.lane + 1,
                             }}
-                            className={`mx-1 flex h-[22px] min-w-0 items-center gap-1 px-2 text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm ${cornerClass} ${barClass}`}
+                            className={`mx-1 flex h-[22px] min-w-0 cursor-grab items-center gap-1 px-2 text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm active:cursor-grabbing ${
+                              draggingPlan?.id === p.id ? "opacity-45" : ""
+                            } ${cornerClass} ${barClass}`}
                           >
                             {isDone && (
                               <span className="flex h-3 w-3 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white">
@@ -528,7 +626,7 @@ export function PlansTimeGrid({
                               <button
                                 type="button"
                                 onClick={() => setAllDayExpanded(true)}
-                                className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none text-slate-600 transition-colors duration-150 hover:bg-slate-900/10 hover:text-slate-950"
+                                className="flex h-[22px] w-full items-center rounded-md px-2 text-left text-[10px] font-semibold leading-none text-slate-600 transition-colors duration-150 hover:bg-slate-900/10 hover:text-slate-950"
                               >
                                 +{count} mục khác
                               </button>
@@ -579,22 +677,48 @@ export function PlansTimeGrid({
                   key={`col-${day.key}`}
                   className={`relative ${scope === "week" ? "border-l border-slate-900/10" : ""}`}
                 >
-                  {/* Hour slots (clickable to quick-add) */}
-                  {HOURS.map((hour) => (
-                    <button
-                      key={`${day.key}-${hour}`}
-                      type="button"
-                      onClick={() => {
-                        onSelectDate(day.key);
-                        onQuickAdd(day.key);
-                      }}
-                      aria-label={`Thêm kế hoạch ngày ${day.date.getDate()}/${day.date.getMonth() + 1} lúc ${formatHourLabel(hour)}`}
-                      style={{ top: hour * HOUR_HEIGHT, height: HOUR_HEIGHT }}
-                      className="group absolute inset-x-0 border-t border-slate-900/10 text-left transition-colors duration-150 first:border-t-0 hover:bg-white/45"
-                    >
-                      <span className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-slate-900/6" />
-                    </button>
-                  ))}
+                  {/* Hour slots (clickable to quick-add, drop targets to reschedule) */}
+                  {HOURS.map((hour) => {
+                    const isDropSlot = Boolean(
+                      draggingPlan &&
+                        slotDropTarget?.dateKey === day.key &&
+                        slotDropTarget.hour === hour
+                    );
+                    const isBottomHalf = isDropSlot && slotDropTarget?.minute === 30;
+                    return (
+                      <button
+                        key={`${day.key}-${hour}`}
+                        type="button"
+                        onClick={() => {
+                          onSelectDate(day.key);
+                          onQuickAdd(day.key);
+                        }}
+                        onDragOver={(e) => handleSlotDragOver(e, day.key, hour)}
+                        onDragLeave={(e) => {
+                          if (
+                            !e.currentTarget.contains(e.relatedTarget as Node | null) &&
+                            slotDropTarget?.dateKey === day.key &&
+                            slotDropTarget.hour === hour
+                          ) {
+                            setSlotDropTarget(null);
+                          }
+                        }}
+                        onDrop={(e) => handleSlotDrop(e, day.key, hour)}
+                        aria-label={`Thêm kế hoạch ngày ${day.date.getDate()}/${day.date.getMonth() + 1} lúc ${formatHourLabel(hour)}`}
+                        style={{ top: hour * HOUR_HEIGHT, height: HOUR_HEIGHT }}
+                        className="group absolute inset-x-0 border-t border-slate-900/10 text-left transition-colors duration-150 first:border-t-0 hover:bg-white/45"
+                      >
+                        <span className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-slate-900/6" />
+                        {isDropSlot && (
+                          <span
+                            className={`pointer-events-none absolute inset-x-0.5 rounded-md border border-sky-500/80 bg-sky-500/20 ${
+                              isBottomHalf ? "top-1/2 bottom-0.5" : "top-0.5 bottom-1/2"
+                            }`}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
 
                   {/* Current time indicator */}
                   {isTodayCol && (
@@ -626,6 +750,9 @@ export function PlansTimeGrid({
                       <button
                         key={plan.id}
                         type="button"
+                        draggable
+                        onDragStart={(e) => handlePlanDragStart(e, plan)}
+                        onDragEnd={handlePlanDragEnd}
                         onClick={(e) => {
                           e.stopPropagation();
                           onEdit(plan);
@@ -637,7 +764,9 @@ export function PlansTimeGrid({
                           left: `calc(${leftPct}% + 3px)`,
                           width: `calc(${widthPct}% - 6px)`,
                         }}
-                        className={`absolute z-[5] flex cursor-pointer flex-col overflow-hidden rounded-lg px-2 py-1 text-left shadow-sm transition-all duration-150 hover:z-10 hover:-translate-y-px hover:shadow-md ${
+                        className={`absolute z-[5] flex cursor-grab flex-col overflow-hidden rounded-lg px-2 py-1 text-left shadow-sm transition-all duration-150 hover:z-10 hover:-translate-y-px hover:shadow-md active:cursor-grabbing ${
+                          draggingPlan?.id === plan.id ? "opacity-45" : ""
+                        } ${
                           isDone
                             ? "border border-slate-400/30 border-l-[3px] border-l-slate-400 bg-slate-400/20 text-slate-600 line-through opacity-75"
                             : overdue

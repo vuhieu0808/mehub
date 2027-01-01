@@ -62,6 +62,38 @@ const TABS: TabItem[] = [
   },
 ];
 
+function formatClockTime(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function formatClockDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const weekday = new Intl.DateTimeFormat("vi-VN", { weekday: "long" }).format(date);
+  const label = `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}`;
+  return `${label}, ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+}
+
+function SidebarClock() {
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <div className="ml-auto flex shrink-0 flex-col items-end text-right leading-tight">
+      <span className="text-xs font-bold tracking-tight text-slate-900 tabular-nums">
+        {formatClockTime(now)}
+      </span>
+      <span className="whitespace-nowrap text-[10px] font-medium text-slate-600">
+        {formatClockDate(now)}
+      </span>
+    </div>
+  );
+}
+
 function getInitialMotionEnabled(): boolean {
   const saved = loadMotionPref();
   if (saved !== null) return saved;
@@ -191,11 +223,12 @@ export function App() {
       <div className="flex min-h-dvh flex-col md:flex-row">
         {/* Desktop floating glass rail */}
         <aside className="glass-chrome sticky top-4 m-4 mr-0 hidden h-[calc(100dvh-2rem)] w-64 shrink-0 flex-col rounded-[28px] md:flex">
-          <div className="flex items-center gap-2.5 px-5 pt-5 pb-4">
-            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-sky-600 text-sm font-bold text-white shadow-[0_8px_20px_-6px_rgba(2,132,199,0.55),inset_0_1px_0_rgba(255,255,255,0.45)]">
+          <div className="flex items-center gap-2.5 px-4 pt-5 pb-4">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-sky-600 text-sm font-bold text-white shadow-[0_8px_20px_-6px_rgba(2,132,199,0.55),inset_0_1px_0_rgba(255,255,255,0.45)]">
               M
             </div>
-            <span className="text-base font-semibold text-slate-900">MeHub</span>
+            <span className="shrink-0 text-base font-semibold text-slate-900">MeHub</span>
+            <SidebarClock />
           </div>
 
           <nav className="flex-1 space-y-1.5 px-3 py-1" aria-label="Điều hướng chính">

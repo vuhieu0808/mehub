@@ -497,6 +497,54 @@ export function PlansView() {
     }
   }
 
+  async function handleMoveToDateTime(
+    plan: PlanItem,
+    dateKey: string,
+    hour: number,
+    minute: number
+  ) {
+    const prevPlan = plan;
+    const target = fromLocalDateKey(dateKey);
+    target.setHours(hour, minute, 0, 0);
+
+    let body: Record<string, unknown>;
+    let optimisticPlan: PlanItem;
+
+    if (plan.kind === "event") {
+      let durationMs = 60 * 60 * 1000;
+      if (!plan.allDay && plan.startAt && plan.endAt) {
+        const diff = Date.parse(plan.endAt) - Date.parse(plan.startAt);
+        if (diff > 0) durationMs = diff;
+      }
+      const nextStartAt = target.toISOString();
+      const nextEndAt = new Date(target.getTime() + durationMs).toISOString();
+      body = { allDay: false, startAt: nextStartAt, endAt: nextEndAt };
+      optimisticPlan = { ...plan, allDay: false, startAt: nextStartAt, endAt: nextEndAt };
+    } else {
+      const nextDueAt = target.toISOString();
+      body = { allDay: false, dueAt: nextDueAt };
+      optimisticPlan = { ...plan, allDay: false, dueAt: nextDueAt };
+    }
+
+    setAllPlans((prev) =>
+      prev.map((p) => (p.id === plan.id ? optimisticPlan : p)).sort(comparePlans)
+    );
+    try {
+      const res = await apiFetch<{ plan: PlanItem }>(`/api/plans/${plan.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+      setAllPlans((prev) =>
+        prev.map((p) => (p.id === res.plan.id ? res.plan : p)).sort(comparePlans)
+      );
+    } catch (err) {
+      setAllPlans((prev) =>
+        prev.map((p) => (p.id === prevPlan.id ? prevPlan : p)).sort(comparePlans)
+      );
+      setError(mapPlanError(err, "Không thể cập nhật giờ kế hoạch."));
+    }
+  }
+
   async function handleDelete(plan: PlanItem) {
     setAllPlans((prev) => prev.filter((p) => p.id !== plan.id));
     try {
@@ -1044,6 +1092,8 @@ export function PlansView() {
                 onSelectDate={handleSelectDate}
                 onOpenDay={handleOpenDayFromWeek}
                 onEdit={openEditModal}
+                onMoveToDate={(p, key) => void handleMoveToDate(p, key)}
+                onMoveToDateTime={(p, key, h, m) => void handleMoveToDateTime(p, key, h, m)}
                 onQuickAdd={(dateKey) => openCreateModal(dateKey)}
               />
             </div>
