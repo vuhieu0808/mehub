@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, FolderInput, Loader2, Pin, Plus, Trash2, X } from "lucide-react";
+import { Check, FolderInput, GripVertical, Loader2, Pin, Plus, Trash2, X } from "lucide-react";
 import { useAnimatedPresence } from "../../components/Motion";
 import type { NoteGroup, NoteItem } from "../../lib/types";
-import { NoteGroupMenu } from "./NoteGroupMenu";
+import {
+  NoteGroupColorPopover,
+  type NoteColorPopoverState,
+} from "./NoteGroupColorPopover";
 import { formatNoteDate, getNoteGroupKey, UNGROUPED_KEY } from "./noteUtils";
 
 interface NotesBoardViewProps {
@@ -22,6 +25,7 @@ interface NotesBoardViewProps {
   onRenameGroup: (groupId: string, oldName: string, newName: string) => void;
   onChangeGroupColor: (groupId: string, color: string) => void;
   onDeleteGroup: (groupId: string, name: string) => void;
+  onReorderGroups: (fromId: string, toIndex: number) => void;
 }
 
 export function NotesBoardView({
@@ -40,12 +44,19 @@ export function NotesBoardView({
   onRenameGroup,
   onChangeGroupColor,
   onDeleteGroup,
+  onReorderGroups,
 }: NotesBoardViewProps) {
   const moveBtnRef = useRef<HTMLButtonElement | null>(null);
   const moveMenuRef = useRef<HTMLDivElement | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveCoords, setMoveCoords] = useState({ bottom: 0, left: 0 });
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+
+  const [colorPopover, setColorPopover] = useState<NoteColorPopoverState | null>(null);
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [editingGroupName, setEditingGroupName] = useState("");
+  const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
+  const [dragOverGroupId, setDragOverGroupId] = useState<string | null>(null);
 
   const grouped = useMemo(() => {
     const map = new Map<string, NoteItem[]>();
@@ -132,30 +143,151 @@ export function NotesBoardView({
     setMoveOpen((prev) => !prev);
   }
 
+  function openColorPicker(e: React.MouseEvent<HTMLButtonElement>, groupId: string) {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const popWidth = 176;
+    const left = Math.min(Math.max(12, rect.left), window.innerWidth - popWidth - 12);
+    const top = Math.min(rect.bottom + 8, window.innerHeight - 110);
+    setColorPopover((prev) => (prev?.groupId === groupId ? null : { groupId, top, left }));
+  }
+
+  function startEditGroup(group: NoteGroup) {
+    setColorPopover(null);
+    setEditingGroupId(group.id);
+    setEditingGroupName(group.name);
+  }
+
+  function commitEditGroup(group: NoteGroup) {
+    const trimmed = editingGroupName.trim();
+    if (trimmed && trimmed !== group.name) {
+      onRenameGroup(group.id, group.name, trimmed);
+    }
+    setEditingGroupId(null);
+  }
+
   return (
     <div className="relative">
-      <div className="plans-scroll flex gap-3.5 overflow-x-auto pb-6 lg:grid lg:grid-cols-4 lg:overflow-x-visible">
-        {columns.map((col) => (
+      <div className="plans-scroll flex items-start gap-3.5 overflow-x-auto pt-1 pb-5 pr-1">
+        {columns.map((col, idx) => {
+          const isEditing = col.group ? editingGroupId === col.group.id : false;
+          const isDropTarget = col.group ? dragOverGroupId === col.group.id && draggingGroupId !== col.group.id : false;
+          return (
           <section
             key={col.key}
-            className="flex w-[264px] shrink-0 flex-col gap-2.5 lg:w-auto lg:min-w-0"
+            draggable={Boolean(col.group && !isEditing)}
+            onDragStart={(e) => {
+              if (!col.group || isEditing) return;
+              setColorPopover(null);
+              setDraggingGroupId(col.group.id);
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", col.group.id);
+            }}
+            onDragOver={(e) => {
+              if (!col.group || !draggingGroupId) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              if (dragOverGroupId !== col.group.id) setDragOverGroupId(col.group.id);
+            }}
+            onDragLeave={() => {
+              if (col.group && dragOverGroupId === col.group.id) setDragOverGroupId(null);
+            }}
+            onDrop={(e) => {
+              if (!col.group) return;
+              e.preventDefault();
+              const fromId = draggingGroupId || e.dataTransfer.getData("text/plain");
+              if (fromId && fromId !== col.group.id) {
+                onReorderGroups(fromId, idx);
+              }
+              setDraggingGroupId(null);
+              setDragOverGroupId(null);
+            }}
+            onDragEnd={() => {
+              setDraggingGroupId(null);
+              setDragOverGroupId(null);
+            }}
+            className={`flex w-[264px] shrink-0 flex-col gap-2.5 rounded-[24px] transition-all duration-150 ${
+              isDropTarget ? "ring-2 ring-dashed ring-sky-500/60" : ""
+            } ${draggingGroupId && col.group?.id === draggingGroupId ? "opacity-55" : ""}`}
           >
             {/* Group column header pill */}
-            <div className="glass-surface flex items-center gap-2 rounded-full px-3.5 py-2">
-              <span className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-slate-900/12 ${col.color}`} />
-              <h2 className="min-w-0 flex-1 truncate text-xs font-bold text-slate-900">
-                {col.name}
-              </h2>
-              <span className="shrink-0 rounded-full bg-slate-900/6 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                {col.items.length}
-              </span>
-              {col.group && (
-                <NoteGroupMenu
-                  group={col.group}
-                  onRename={onRenameGroup}
-                  onChangeColor={onChangeGroupColor}
-                  onDelete={onDeleteGroup}
+            <div className="glass-surface flex items-center gap-2 rounded-full px-3 py-2">
+              {col.group ? (
+                <button
+                  type="button"
+                  onClick={(e) => openColorPicker(e, col.group!.id)}
+                  title="Đổi màu nhóm"
+                  aria-label={`Đổi màu nhóm ${col.name}`}
+                  className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/80 transition hover:scale-125 ${col.color}`}
                 />
+              ) : (
+                <span className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-slate-900/12 ${col.color}`} />
+              )}
+
+              {col.group && isEditing ? (
+                <div className="flex min-w-0 flex-1 items-center gap-1">
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={editingGroupName}
+                    onChange={(e) => setEditingGroupName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        commitEditGroup(col.group!);
+                      } else if (e.key === "Escape") {
+                        setEditingGroupId(null);
+                      }
+                    }}
+                    onBlur={() => commitEditGroup(col.group!)}
+                    autoFocus
+                    className="min-w-0 flex-1 rounded-lg border border-white/70 bg-white/80 px-2 py-0.5 text-xs font-bold text-slate-900 outline-none"
+                  />
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      onDeleteGroup(col.group!.id, col.group!.name);
+                      setEditingGroupId(null);
+                    }}
+                    title={`Xóa nhóm ${col.name}`}
+                    aria-label={`Xóa nhóm ${col.name}`}
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-rose-700 transition hover:scale-110 hover:bg-rose-500/25"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {col.group ? (
+                    <button
+                      type="button"
+                      onClick={() => startEditGroup(col.group!)}
+                      title="Bấm để đổi tên hoặc xóa nhóm"
+                      className="min-w-0 flex-1 truncate text-left text-xs font-bold text-slate-900 transition hover:text-sky-800"
+                    >
+                      {col.name}
+                    </button>
+                  ) : (
+                    <h2 className="min-w-0 flex-1 truncate text-xs font-bold text-slate-900">
+                      {col.name}
+                    </h2>
+                  )}
+
+                  <span className="shrink-0 rounded-full bg-slate-900/6 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                    {col.items.length}
+                  </span>
+
+                  {col.group && (
+                    <span
+                      title="Kéo để sắp xếp nhóm"
+                      aria-label={`Di chuyển nhóm ${col.name}`}
+                      className="shrink-0 cursor-grab touch-none rounded-full p-0.5 text-slate-500/75 transition hover:scale-110 hover:bg-white/60 hover:text-slate-900 active:scale-95 active:cursor-grabbing"
+                    >
+                      <GripVertical className="h-3.5 w-3.5" />
+                    </span>
+                  )}
+                </>
               )}
             </div>
 
@@ -236,8 +368,15 @@ export function NotesBoardView({
               </button>
             </div>
           </section>
-        ))}
+          );
+        })}
       </div>
+
+      <NoteGroupColorPopover
+        state={colorPopover}
+        onSelectColor={onChangeGroupColor}
+        onClose={() => setColorPopover(null)}
+      />
 
       {/* Floating bulk action bar */}
       {renderBulkBar &&

@@ -1,8 +1,11 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, Pin, Plus } from "lucide-react";
+import { ArrowLeft, GripVertical, Pin, Plus, Trash2 } from "lucide-react";
 import type { NoteGroup, NoteItem } from "../../lib/types";
 import { NoteEditorPane } from "./NoteEditorPane";
-import { NoteGroupMenu } from "./NoteGroupMenu";
+import {
+  NoteGroupColorPopover,
+  type NoteColorPopoverState,
+} from "./NoteGroupColorPopover";
 import type { NoteFormPayload } from "./NoteModal";
 import { formatNoteDate, getNoteGroupKey, UNGROUPED_KEY } from "./noteUtils";
 
@@ -40,7 +43,36 @@ export function NotesLibraryView({
   onDeleteNote,
 }: NotesLibraryViewProps) {
   const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
+  const [dragOverGroupId, setDragOverGroupId] = useState<string | null>(null);
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [editingGroupName, setEditingGroupName] = useState("");
+  const [colorPopover, setColorPopover] = useState<NoteColorPopoverState | null>(null);
   const [mobileStep, setMobileStep] = useState<"groups" | "list" | "editor">("list");
+
+  function openColorPicker(e: React.MouseEvent<HTMLButtonElement>, groupId: string) {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const popWidth = 176;
+    const left = Math.min(Math.max(12, rect.left), window.innerWidth - popWidth - 12);
+    const top = Math.min(rect.bottom + 8, window.innerHeight - 110);
+    setColorPopover((prev) => (prev?.groupId === groupId ? null : { groupId, top, left }));
+  }
+
+  function startEditGroup(e: React.MouseEvent<HTMLButtonElement>, group: NoteGroup) {
+    e.stopPropagation();
+    onSelectGroup(group.name);
+    setColorPopover(null);
+    setEditingGroupId(group.id);
+    setEditingGroupName(group.name);
+  }
+
+  function commitEditGroup(group: NoteGroup) {
+    const trimmed = editingGroupName.trim();
+    if (trimmed && trimmed !== group.name) {
+      onRenameGroup(group.id, group.name, trimmed);
+    }
+    setEditingGroupId(null);
+  }
 
   const counts = useMemo(() => {
     const map = new Map<string, number>();
@@ -90,26 +122,45 @@ export function NotesLibraryView({
           {groups.map((g, idx) => {
             const active = selectedGroupKey === g.name;
             const count = counts.map.get(g.name) ?? 0;
+            const isEditing = editingGroupId === g.id;
+            const isDropTarget = dragOverGroupId === g.id && draggingGroupId !== g.id;
             return (
               <div
                 key={g.id}
-                draggable
-                onDragStart={() => setDraggingGroupId(g.id)}
-                onDragOver={(e) => e.preventDefault()}
+                draggable={!isEditing}
+                onDragStart={() => {
+                  if (isEditing) return;
+                  setColorPopover(null);
+                  setDraggingGroupId(g.id);
+                }}
+                onDragOver={(e) => {
+                  if (!draggingGroupId) return;
+                  e.preventDefault();
+                  if (dragOverGroupId !== g.id) setDragOverGroupId(g.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverGroupId === g.id) setDragOverGroupId(null);
+                }}
                 onDrop={() => {
                   if (draggingGroupId && draggingGroupId !== g.id) {
                     onReorderGroups(draggingGroupId, idx);
                   }
                   setDraggingGroupId(null);
+                  setDragOverGroupId(null);
                 }}
-                onDragEnd={() => setDraggingGroupId(null)}
+                onDragEnd={() => {
+                  setDraggingGroupId(null);
+                  setDragOverGroupId(null);
+                }}
                 onClick={() => {
+                  if (isEditing) return;
                   onSelectGroup(g.name);
                   setMobileStep("list");
                 }}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
+                  if (isEditing) return;
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     onSelectGroup(g.name);
@@ -120,21 +171,77 @@ export function NotesLibraryView({
                   active
                     ? "border-white/90 bg-white/85 shadow-sm"
                     : "border-white/65 bg-white/50"
+                } ${isDropTarget ? "ring-2 ring-dashed ring-sky-500/60" : ""} ${
+                  draggingGroupId === g.id ? "opacity-55" : ""
                 }`}
               >
-                <span className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-slate-900/12 ${g.color}`} />
-                <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-900">
-                  {g.name}
-                </span>
-                <span className="shrink-0 text-[11px] font-semibold text-slate-500">
-                  {count}
-                </span>
-                <NoteGroupMenu
-                  group={g}
-                  onRename={onRenameGroup}
-                  onChangeColor={onChangeGroupColor}
-                  onDelete={onDeleteGroup}
+                <button
+                  type="button"
+                  onClick={(e) => openColorPicker(e, g.id)}
+                  title="Đổi màu nhóm"
+                  aria-label={`Đổi màu nhóm ${g.name}`}
+                  className={`h-3 w-3 shrink-0 rounded-full ring-2 ring-white/80 transition hover:scale-125 ${g.color}`}
                 />
+
+                {isEditing ? (
+                  <div
+                    className="flex min-w-0 flex-1 items-center gap-1"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={editingGroupName}
+                      onChange={(e) => setEditingGroupName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          commitEditGroup(g);
+                        } else if (e.key === "Escape") {
+                          setEditingGroupId(null);
+                        }
+                      }}
+                      onBlur={() => commitEditGroup(g)}
+                      autoFocus
+                      className="min-w-0 flex-1 rounded-lg border border-white/70 bg-white/85 px-2 py-0.5 text-xs font-semibold text-slate-900 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        onDeleteGroup(g.id, g.name);
+                        setEditingGroupId(null);
+                      }}
+                      title={`Xóa nhóm ${g.name}`}
+                      aria-label={`Xóa nhóm ${g.name}`}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-rose-700 transition hover:scale-110 hover:bg-rose-500/25"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={(e) => startEditGroup(e, g)}
+                      title="Bấm để đổi tên hoặc xóa nhóm"
+                      className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-slate-900 transition hover:text-sky-800"
+                    >
+                      {g.name}
+                    </button>
+                    <span className="shrink-0 text-[11px] font-semibold text-slate-500">
+                      {count}
+                    </span>
+                    <span
+                      title="Kéo để sắp xếp nhóm"
+                      aria-label={`Di chuyển nhóm ${g.name}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="shrink-0 cursor-grab touch-none rounded-full p-0.5 text-slate-500/75 transition hover:scale-110 hover:bg-white/60 hover:text-slate-900 active:scale-95 active:cursor-grabbing"
+                    >
+                      <GripVertical className="h-3.5 w-3.5" />
+                    </span>
+                  </>
+                )}
               </div>
             );
           })}
@@ -258,6 +365,12 @@ export function NotesLibraryView({
           onBackMobile={() => setMobileStep("list")}
         />
       </div>
+
+      <NoteGroupColorPopover
+        state={colorPopover}
+        onSelectColor={onChangeGroupColor}
+        onClose={() => setColorPopover(null)}
+      />
     </div>
   );
 }

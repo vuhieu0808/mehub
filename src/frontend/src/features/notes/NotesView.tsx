@@ -499,6 +499,7 @@ export function NotesView() {
             onRenameGroup={(id, oldName, next) => void handleRenameGroup(id, oldName, next)}
             onChangeGroupColor={(id, color) => void handleChangeGroupColor(id, color)}
             onDeleteGroup={(id, name) => void handleDeleteGroup(id, name)}
+            onReorderGroups={(fromId, toIdx) => void handleReorderGroups(fromId, toIdx)}
           />
         </div>
       ) : (
