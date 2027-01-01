@@ -6,189 +6,139 @@ import {
   type ChangeEvent,
 } from "react";
 import {
+  ChevronRight,
   Download,
-  File as FileIcon,
-  FileArchive,
-  FileText,
-  Film,
+  Folder,
+  FolderInput,
   FolderOpen,
-  Image as ImageIcon,
+  FolderPlus,
+  FolderUp,
+  Home,
   Loader2,
-  Music,
+  Pencil,
   Search,
+  Tag,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
-import { ApiError, apiDownloadBlob, apiFetch } from "../../lib/api";
-import type { FileItem } from "../../lib/types";
+import { apiDownloadBlob, apiFetch } from "../../lib/api";
+import type {
+  BreadcrumbItem,
+  FileItem,
+  FileTypeFilter,
+  FolderItem,
+  FolderStats,
+  FolderTreeNode,
+} from "../../lib/types";
+import { DeleteConfirmModal } from "./DeleteConfirmModal";
+import { FileEditModal, type FileEditFormData } from "./FileEditModal";
+import { FolderModal, type FolderFormData } from "./FolderModal";
+import { MoveModal } from "./MoveModal";
+import {
+  UploadProgressPanel,
+  type UploadProgressState,
+  type UploadSummaryError,
+  type UploadSummaryState,
+} from "./UploadProgressPanel";
+import {
+  FILE_TYPE_OPTIONS,
+  formatBytes,
+  formatDate,
+  getFileIcon,
+  mapFileError,
+  runWithConcurrency,
+  triggerBlobDownload,
+  uploadToDriveResumable,
+} from "./file-helpers";
 
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let value = bytes / 1024;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[unitIndex]}`;
+interface ListFilesResponse {
+  breadcrumbs: BreadcrumbItem[];
+  folders: FolderItem[];
+  files: FileItem[];
+  isSearch: boolean;
 }
 
-function formatDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
-
-function getFileIcon(mimeType: string) {
-  if (mimeType.startsWith("image/")) return ImageIcon;
-  if (mimeType.startsWith("video/")) return Film;
-  if (mimeType.startsWith("audio/")) return Music;
-  if (
-    mimeType.includes("zip") ||
-    mimeType.includes("rar") ||
-    mimeType.includes("tar") ||
-    mimeType.includes("compressed")
-  ) {
-    return FileArchive;
-  }
-  if (
-    mimeType.startsWith("text/") ||
-    mimeType.includes("pdf") ||
-    mimeType.includes("document") ||
-    mimeType.includes("json")
-  ) {
-    return FileText;
-  }
-  return FileIcon;
-}
-
-function mapFileError(err: unknown, fallback: string): string {
-  if (err instanceof ApiError) {
-    if (err.code === "DRIVE_AUTH_ERROR" || err.status === 502) {
-      return "Lỗi xác thực Google Drive (refresh token không hợp lệ hoặc đã hết hạn).";
+type MoveTarget =
+  | {
+      kind: "folder";
+      item: FolderItem;
     }
-    if (err.code === "DRIVE_QUOTA_EXCEEDED" || err.status === 507) {
-      return "Dung lượng Google Drive đã đầy. Vui lòng giải phóng dung lượng trước khi tải lên.";
-    }
-    if (err.code === "FILE_TOO_LARGE" || err.status === 413) {
-      return "Tệp vượt quá dung lượng tối đa cho phép.";
-    }
-    if (err.code === "INVALID_DRIVE_FILE" || err.code === "FOLDER_NOT_INITIALIZED") {
-      return "Không thể xác minh tệp trên Google Drive. Vui lòng thử tải lên lại.";
-    }
-    if (err.code === "NOT_FOUND" || err.status === 404) {
-      return "Không tìm thấy tệp hoặc tệp đã bị xóa.";
-    }
-    if (err.code === "INVALID_INPUT") {
-      return "Thông tin tệp không hợp lệ.";
-    }
-    if (err.code === "DOWNLOAD_FAILED") {
-      return "Không thể tải xuống tệp. Vui lòng thử lại.";
-    }
-    return err.message || fallback;
-  }
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-  return fallback;
-}
-
-function uploadToDriveResumable(
-  uploadUrl: string,
-  file: File,
-  mimeType: string,
-  onProgress: (percent: number) => void
-): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("PUT", uploadUrl, true);
-    xhr.setRequestHeader("Content-Type", mimeType);
-
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && event.total > 0) {
-        const percent = Math.min(100, Math.round((event.loaded / event.total) * 100));
-        onProgress(percent);
-      }
+  | {
+      kind: "file";
+      item: FileItem;
     };
 
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          const parsed = JSON.parse(xhr.responseText || "{}") as { id?: string };
-          if (!parsed.id) {
-            reject(new Error("Google Drive không trả về mã tệp sau khi tải lên."));
-            return;
-          }
-          onProgress(100);
-          resolve(parsed.id);
-        } catch {
-          reject(new Error("Phản hồi từ Google Drive không hợp lệ."));
-        }
-        return;
-      }
-
-      const body = xhr.responseText || "";
-      if (xhr.status === 507 || body.includes("storageQuotaExceeded")) {
-        reject(new ApiError(507, "DRIVE_QUOTA_EXCEEDED"));
-        return;
-      }
-      if (xhr.status === 401) {
-        reject(new ApiError(502, "DRIVE_AUTH_ERROR"));
-        return;
-      }
-      reject(new Error(`Tải tệp lên Google Drive thất bại (HTTP ${xhr.status}).`));
+type DeleteTarget =
+  | {
+      kind: "folder";
+      item: FolderItem;
+    }
+  | {
+      kind: "file";
+      item: FileItem;
     };
 
-    xhr.onerror = () => {
-      reject(new Error("Lỗi kết nối khi tải tệp trực tiếp lên Google Drive."));
-    };
-
-    xhr.onabort = () => {
-      reject(new Error("Quá trình tải tệp đã bị hủy."));
-    };
-
-    xhr.send(file);
-  });
-}
-
-function triggerBlobDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.style.display = "none";
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+const UPLOAD_CONCURRENCY = 2;
 
 export function FilesView() {
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbItem[]>([]);
+  const [folders, setFolders] = useState<FolderItem[]>([]);
   const [files, setFiles] = useState<FileItem[]>([]);
+  const [isSearch, setIsSearch] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [searchInput, setSearchInput] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState<FileTypeFilter>("all");
+  const [tagFilter, setTagFilter] = useState("");
+  const [availableTags, setAvailableTags] = useState<string[]>([]);
 
   const [uploading, setUploading] = useState(false);
-  const [uploadFileName, setUploadFileName] = useState<string | null>(null);
-  const [uploadStage, setUploadStage] = useState<string>("");
-  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [uploadProgress, setUploadProgress] =
+    useState<UploadProgressState | null>(null);
+  const [uploadSummary, setUploadSummary] = useState<UploadSummaryState | null>(
+    null
+  );
 
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Folder create/edit modal state
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [folderModalMode, setFolderModalMode] = useState<"create" | "edit">(
+    "create"
+  );
+  const [editingFolder, setEditingFolder] = useState<FolderItem | null>(null);
+
+  // File edit modal state
+  const [editingFile, setEditingFile] = useState<FileItem | null>(null);
+
+  // Move modal state
+  const [moveTarget, setMoveTarget] = useState<MoveTarget | null>(null);
+  const [moveTree, setMoveTree] = useState<FolderTreeNode[]>([]);
+  const [moveTreeLoading, setMoveTreeLoading] = useState(false);
+
+  // Delete confirm modal state
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleteStats, setDeleteStats] = useState<FolderStats | null>(null);
+  const [deleteStatsLoading, setDeleteStatsLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Set webkitdirectory / directory attributes via ref for TS compatibility.
+  useEffect(() => {
+    const input = folderInputRef.current;
+    if (!input) return;
+    input.setAttribute("webkitdirectory", "");
+    input.setAttribute("directory", "");
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -197,98 +147,565 @@ export function FilesView() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  const fetchFiles = useCallback(async (query: string, signal?: AbortSignal) => {
-    setLoading(true);
-    setError(null);
+  const loadTags = useCallback(async () => {
     try {
-      const path = query
-        ? `/api/files?q=${encodeURIComponent(query)}`
-        : "/api/files";
-      const data = await apiFetch<{ files: FileItem[] }>(path, { signal });
-      setFiles(data.files);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        return;
-      }
-      setError(mapFileError(err, "Không thể tải danh sách tệp tin."));
-    } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-      }
+      const data = await apiFetch<{ tags: string[] }>("/api/files/tags");
+      setAvailableTags(data.tags);
+    } catch {
+      // Tag list is auxiliary; ignore transient errors so main view stays usable.
     }
   }, []);
 
+  const fetchListing = useCallback(
+    async (
+      params: {
+        folderId: string | null;
+        q: string;
+        type: FileTypeFilter;
+        tag: string;
+      },
+      signal?: AbortSignal
+    ) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const searchParams = new URLSearchParams();
+        if (params.folderId) searchParams.set("folderId", params.folderId);
+        if (params.q) searchParams.set("q", params.q);
+        if (params.type !== "all") searchParams.set("type", params.type);
+        if (params.tag) searchParams.set("tag", params.tag);
+        const queryString = searchParams.toString();
+        const path = queryString ? `/api/files?${queryString}` : "/api/files";
+        const data = await apiFetch<ListFilesResponse>(path, { signal });
+        setBreadcrumbs(data.breadcrumbs);
+        setFolders(data.folders);
+        setFiles(data.files);
+        setIsSearch(data.isSearch);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        setError(mapFileError(err, "Không thể tải danh sách tệp tin."));
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    []
+  );
+
+  const refreshCurrent = useCallback(async () => {
+    await Promise.all([
+      fetchListing({
+        folderId: currentFolderId,
+        q: activeQuery,
+        type: typeFilter,
+        tag: tagFilter,
+      }),
+      loadTags(),
+    ]);
+  }, [activeQuery, currentFolderId, fetchListing, loadTags, tagFilter, typeFilter]);
+
+  useEffect(() => {
+    void loadTags();
+  }, [loadTags]);
+
   useEffect(() => {
     const controller = new AbortController();
-    void fetchFiles(activeQuery, controller.signal);
+    void fetchListing(
+      {
+        folderId: currentFolderId,
+        q: activeQuery,
+        type: typeFilter,
+        tag: tagFilter,
+      },
+      controller.signal
+    );
     return () => controller.abort();
-  }, [activeQuery, fetchFiles]);
+  }, [activeQuery, currentFolderId, fetchListing, tagFilter, typeFilter]);
 
-  async function handleFileSelect(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
+  function clearFilters() {
+    setSearchInput("");
+    setActiveQuery("");
+    setTypeFilter("all");
+    setTagFilter("");
+  }
 
+  function handleNavigateFolder(folderId: string | null) {
+    setCurrentFolderId(folderId);
     setActionError(null);
-
-    if (file.size <= 0) {
-      setActionError("Không thể tải lên tệp trống (0 byte).");
-      return;
+    if (isSearch || activeQuery || typeFilter !== "all" || tagFilter) {
+      clearFilters();
     }
+  }
 
+  async function uploadSingleFile(
+    file: File,
+    targetFolderId: string | null,
+    onProgress: (percent: number, stage: string) => void
+  ): Promise<void> {
     const mimeType = file.type || "application/octet-stream";
 
-    setUploading(true);
-    setUploadFileName(file.name);
-    setUploadProgress(0);
-    setUploadStage("Đang khởi tạo phiên tải lên…");
+    onProgress(0, "Đang khởi tạo phiên tải lên…");
+    const initRes = await apiFetch<{ fileId: string; uploadUrl: string }>(
+      "/api/files/init-upload",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          name: file.name,
+          mimeType,
+          sizeBytes: file.size,
+          folderId: targetFolderId,
+        }),
+      }
+    );
 
-    try {
-      const initRes = await apiFetch<{ fileId: string; uploadUrl: string }>(
-        "/api/files/init-upload",
-        {
+    onProgress(0, "Đang tải tệp lên Google Drive…");
+    const driveFileId = await uploadToDriveResumable(
+      initRes.uploadUrl,
+      file,
+      mimeType,
+      (percent) => onProgress(percent, "Đang tải tệp lên Google Drive…")
+    );
+
+    onProgress(100, "Đang xác nhận tệp…");
+    await apiFetch<{ file: FileItem }>(`/api/files/${initRes.fileId}/complete`, {
+      method: "POST",
+      body: JSON.stringify({ driveFileId }),
+    });
+  }
+
+  async function handleFilesUpload(event: ChangeEvent<HTMLInputElement>) {
+    const selectedFiles = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (selectedFiles.length === 0) return;
+
+    setActionError(null);
+    setUploadSummary(null);
+
+    const errors: UploadSummaryError[] = [];
+    const validFiles: File[] = [];
+    for (const file of selectedFiles) {
+      if (file.size <= 0) {
+        errors.push({
+          name: file.name,
+          reason: "Tệp trống (0 byte) không thể tải lên.",
+        });
+      } else {
+        validFiles.push(file);
+      }
+    }
+
+    const total = selectedFiles.length;
+    let completed = 0;
+    let succeeded = 0;
+    let failed = errors.length;
+
+    setUploading(true);
+
+    if (validFiles.length > 0) {
+      setUploadProgress({
+        total,
+        completed: failed,
+        failed,
+        currentFileName: validFiles[0].name,
+        currentStage: "Đang chuẩn bị tải lên…",
+        currentPercent: 0,
+      });
+
+      await runWithConcurrency(validFiles, UPLOAD_CONCURRENCY, async (file) => {
+        setUploadProgress((prev) => ({
+          total,
+          completed: completed + failed,
+          failed,
+          currentFileName: file.name,
+          currentStage: "Đang khởi tạo phiên tải lên…",
+          currentPercent: prev?.currentFileName === file.name ? prev.currentPercent : 0,
+        }));
+
+        try {
+          await uploadSingleFile(file, currentFolderId, (percent, stage) => {
+            setUploadProgress({
+              total,
+              completed: completed + failed,
+              failed,
+              currentFileName: file.name,
+              currentStage: stage,
+              currentPercent: percent,
+            });
+          });
+          completed += 1;
+          succeeded += 1;
+        } catch (err) {
+          failed += 1;
+          errors.push({
+            name: file.name,
+            reason: mapFileError(err, "Tải tệp lên thất bại."),
+          });
+        }
+
+        setUploadProgress((prev) =>
+          prev
+            ? {
+                ...prev,
+                completed: completed + failed,
+                failed,
+              }
+            : null
+        );
+      });
+    }
+
+    setUploading(false);
+    setUploadProgress(null);
+
+    if (errors.length > 0 || total > 1) {
+      setUploadSummary({
+        total,
+        succeeded,
+        errors,
+      });
+    }
+
+    await refreshCurrent();
+  }
+
+  async function handleFolderUpload(event: ChangeEvent<HTMLInputElement>) {
+    const selectedFiles = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (selectedFiles.length === 0) return;
+
+    setActionError(null);
+    setUploadSummary(null);
+    setUploading(true);
+
+    const errors: UploadSummaryError[] = [];
+    const total = selectedFiles.length;
+    let succeeded = 0;
+    let completed = 0;
+
+    // Extract unique relative directory paths and sort shallow-to-deep.
+    const dirSet = new Set<string>();
+    for (const file of selectedFiles) {
+      const relPath = (file.webkitRelativePath || "").replace(/\\/g, "/");
+      if (!relPath) continue;
+      const segments = relPath.split("/").filter(Boolean);
+      segments.pop(); // remove file name
+      let acc = "";
+      for (const seg of segments) {
+        acc = acc ? `${acc}/${seg}` : seg;
+        dirSet.add(acc);
+      }
+    }
+
+    const sortedDirs = Array.from(dirSet).sort((a, b) => {
+      const depthDiff = a.split("/").length - b.split("/").length;
+      return depthDiff !== 0 ? depthDiff : a.localeCompare(b, "vi");
+    });
+
+    const dirIdMap = new Map<string, string>();
+    const failedDirs = new Set<string>();
+
+    if (sortedDirs.length > 0) {
+      setUploadProgress({
+        total,
+        completed: 0,
+        failed: 0,
+        currentFileName: sortedDirs[0],
+        currentStage: "Đang tạo cấu trúc thư mục…",
+        currentPercent: 0,
+      });
+    }
+
+    for (let i = 0; i < sortedDirs.length; i += 1) {
+      const dirPath = sortedDirs[i];
+      const segments = dirPath.split("/");
+      const folderName = segments[segments.length - 1];
+      const parentRelPath =
+        segments.length > 1 ? segments.slice(0, -1).join("/") : null;
+
+      if (parentRelPath && failedDirs.has(parentRelPath)) {
+        failedDirs.add(dirPath);
+        continue;
+      }
+
+      const parentId = parentRelPath
+        ? (dirIdMap.get(parentRelPath) ?? currentFolderId)
+        : currentFolderId;
+
+      setUploadProgress({
+        total,
+        completed: 0,
+        failed: 0,
+        currentFileName: dirPath,
+        currentStage: `Đang tạo thư mục (${i + 1}/${sortedDirs.length})…`,
+        currentPercent: 0,
+      });
+
+      try {
+        const res = await apiFetch<{ folder: FolderItem }>("/api/folders", {
           method: "POST",
           body: JSON.stringify({
-            name: file.name,
-            mimeType,
-            sizeBytes: file.size,
+            name: folderName,
+            parentId,
+            onConflict: "reuse",
           }),
-        }
-      );
-
-      setUploadStage("Đang tải tệp lên Google Drive…");
-      const driveFileId = await uploadToDriveResumable(
-        initRes.uploadUrl,
-        file,
-        mimeType,
-        setUploadProgress
-      );
-
-      setUploadStage("Đang xác nhận tệp…");
-      const completeRes = await apiFetch<{ file: FileItem }>(
-        `/api/files/${initRes.fileId}/complete`,
-        {
-          method: "POST",
-          body: JSON.stringify({ driveFileId }),
-        }
-      );
-
-      const matchesQuery =
-        !activeQuery ||
-        completeRes.file.name.toLowerCase().includes(activeQuery.toLowerCase());
-      if (matchesQuery) {
-        setFiles((prev) => [
-          completeRes.file,
-          ...prev.filter((item) => item.id !== completeRes.file.id),
-        ]);
+        });
+        dirIdMap.set(dirPath, res.folder.id);
+      } catch (err) {
+        failedDirs.add(dirPath);
+        errors.push({
+          name: dirPath,
+          reason: mapFileError(err, "Không thể tạo thư mục này."),
+        });
       }
+    }
+
+    interface FolderUploadEntry {
+      file: File;
+      displayName: string;
+      targetFolderId: string | null;
+    }
+
+    const validEntries: FolderUploadEntry[] = [];
+    for (const file of selectedFiles) {
+      const relPath = (file.webkitRelativePath || file.name).replace(/\\/g, "/");
+      const segments = relPath.split("/").filter(Boolean);
+      segments.pop();
+      const dirPath = segments.join("/");
+
+      if (dirPath && failedDirs.has(dirPath)) {
+        errors.push({
+          name: relPath,
+          reason: "Thư mục đích không thể được tạo.",
+        });
+        continue;
+      }
+
+      if (file.size <= 0) {
+        errors.push({
+          name: relPath,
+          reason: "Tệp trống (0 byte) không thể tải lên.",
+        });
+        continue;
+      }
+
+      const targetFolderId = dirPath
+        ? (dirIdMap.get(dirPath) ?? currentFolderId)
+        : currentFolderId;
+
+      validEntries.push({
+        file,
+        displayName: relPath,
+        targetFolderId,
+      });
+    }
+
+    let failedFiles = selectedFiles.length - validEntries.length;
+
+    if (validEntries.length > 0) {
+      await runWithConcurrency(
+        validEntries,
+        UPLOAD_CONCURRENCY,
+        async (entry) => {
+          setUploadProgress((prev) => ({
+            total,
+            completed: completed + failedFiles,
+            failed: failedFiles,
+            currentFileName: entry.displayName,
+            currentStage: "Đang khởi tạo phiên tải lên…",
+            currentPercent:
+              prev?.currentFileName === entry.displayName
+                ? prev.currentPercent
+                : 0,
+          }));
+
+          try {
+            await uploadSingleFile(
+              entry.file,
+              entry.targetFolderId,
+              (percent, stage) => {
+                setUploadProgress({
+                  total,
+                  completed: completed + failedFiles,
+                  failed: failedFiles,
+                  currentFileName: entry.displayName,
+                  currentStage: stage,
+                  currentPercent: percent,
+                });
+              }
+            );
+            completed += 1;
+            succeeded += 1;
+          } catch (err) {
+            failedFiles += 1;
+            errors.push({
+              name: entry.displayName,
+              reason: mapFileError(err, "Tải tệp lên thất bại."),
+            });
+          }
+
+          setUploadProgress((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  completed: completed + failedFiles,
+                  failed: failedFiles,
+                }
+              : null
+          );
+        }
+      );
+    }
+
+    setUploading(false);
+    setUploadProgress(null);
+
+    if (errors.length > 0 || total > 1) {
+      setUploadSummary({
+        total,
+        succeeded,
+        errors,
+      });
+    }
+
+    await refreshCurrent();
+  }
+
+  function openCreateFolderModal() {
+    setFolderModalMode("create");
+    setEditingFolder(null);
+    setFolderModalOpen(true);
+  }
+
+  function openEditFolderModal(folder: FolderItem) {
+    setFolderModalMode("edit");
+    setEditingFolder(folder);
+    setFolderModalOpen(true);
+  }
+
+  async function handleFolderModalSubmit(data: FolderFormData) {
+    if (folderModalMode === "edit" && editingFolder) {
+      await apiFetch<{ folder: FolderItem }>(`/api/folders/${editingFolder.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      });
+    } else {
+      await apiFetch<{ folder: FolderItem }>("/api/folders", {
+        method: "POST",
+        body: JSON.stringify({
+          ...data,
+          parentId: currentFolderId,
+          onConflict: "error",
+        }),
+      });
+    }
+    setFolderModalOpen(false);
+    setEditingFolder(null);
+    await refreshCurrent();
+  }
+
+  async function handleFileEditSubmit(data: FileEditFormData) {
+    if (!editingFile) return;
+    await apiFetch<{ file: FileItem }>(`/api/files/${editingFile.id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+    setEditingFile(null);
+    await refreshCurrent();
+  }
+
+  async function openMoveModal(target: MoveTarget) {
+    setMoveTarget(target);
+    setMoveTreeLoading(true);
+    setMoveTree([]);
+    try {
+      const res = await apiFetch<{ folders: FolderTreeNode[] }>(
+        "/api/folders/tree"
+      );
+      setMoveTree(res.folders);
     } catch (err) {
-      setActionError(mapFileError(err, "Tải tệp lên thất bại. Vui lòng thử lại."));
+      setActionError(mapFileError(err, "Không thể tải cây thư mục."));
+      setMoveTarget(null);
     } finally {
-      setUploading(false);
-      setUploadFileName(null);
-      setUploadStage("");
-      setUploadProgress(0);
+      setMoveTreeLoading(false);
+    }
+  }
+
+  async function handleMoveSubmit(targetFolderId: string | null) {
+    if (!moveTarget) return;
+    if (moveTarget.kind === "folder") {
+      await apiFetch<{ folder: FolderItem }>(
+        `/api/folders/${moveTarget.item.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ parentId: targetFolderId }),
+        }
+      );
+    } else {
+      await apiFetch<{ file: FileItem }>(`/api/files/${moveTarget.item.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ folderId: targetFolderId }),
+      });
+    }
+    setMoveTarget(null);
+    await refreshCurrent();
+  }
+
+  async function openDeleteModal(target: DeleteTarget) {
+    setDeleteTarget(target);
+    setDeleteStats(null);
+    setDeleteError(null);
+    setDeleting(false);
+
+    if (target.kind === "folder") {
+      setDeleteStatsLoading(true);
+      try {
+        const stats = await apiFetch<FolderStats>(
+          `/api/folders/${target.item.id}/stats`
+        );
+        setDeleteStats(stats);
+      } catch (err) {
+        setDeleteError(
+          mapFileError(err, "Không thể lấy thống kê thư mục trước khi xóa.")
+        );
+      } finally {
+        setDeleteStatsLoading(false);
+      }
+    } else {
+      setDeleteStatsLoading(false);
+    }
+  }
+
+  async function handleDeleteConfirm() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      if (deleteTarget.kind === "folder") {
+        await apiFetch<void>(`/api/folders/${deleteTarget.item.id}`, {
+          method: "DELETE",
+        });
+      } else {
+        await apiFetch<void>(`/api/files/${deleteTarget.item.id}`, {
+          method: "DELETE",
+        });
+      }
+      setDeleteTarget(null);
+      setDeleteStats(null);
+      await refreshCurrent();
+    } catch (err) {
+      setDeleteError(
+        mapFileError(
+          err,
+          deleteTarget.kind === "folder"
+            ? "Không thể xóa thư mục."
+            : "Không thể xóa tệp tin."
+        )
+      );
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -305,116 +722,205 @@ export function FilesView() {
     }
   }
 
-  async function handleDelete(fileId: string) {
-    setDeletingId(fileId);
-    setActionError(null);
-    try {
-      await apiFetch<void>(`/api/files/${fileId}`, { method: "DELETE" });
-      setFiles((prev) => prev.filter((item) => item.id !== fileId));
-      setConfirmDeleteId(null);
-    } catch (err) {
-      setActionError(mapFileError(err, "Không thể xóa tệp tin."));
-    } finally {
-      setDeletingId(null);
-    }
-  }
+  const hasItems = folders.length > 0 || files.length > 0;
+  const hasFilters = Boolean(
+    searchInput.trim() || activeQuery || typeFilter !== "all" || tagFilter
+  );
 
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-slate-500" />
-          <input
-            type="search"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Tìm tệp tin theo tên…"
-            aria-label="Tìm kiếm tệp tin"
-            className="glass-control w-full rounded-full py-2.5 pr-9 pl-10 text-sm text-slate-900 placeholder:text-slate-500"
-          />
-          {searchInput && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchInput("");
-                setActiveQuery("");
-              }}
-              aria-label="Xóa từ khóa tìm kiếm"
-              className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1 text-slate-500 hover:bg-white/70 hover:text-slate-700"
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Tìm thư mục hoặc tệp tin theo tên, mô tả, nhãn…"
+              aria-label="Tìm kiếm tệp tin"
+              className="glass-control w-full rounded-full py-2.5 pr-9 pl-10 text-sm text-slate-900 placeholder:text-slate-500"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchInput("");
+                  setActiveQuery("");
+                }}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1 text-slate-500 transition-colors hover:bg-slate-900/10 hover:text-slate-800"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value as FileTypeFilter)}
+              aria-label="Lọc theo loại tệp"
+              className="glass-control rounded-full px-3.5 py-2.5 text-sm text-slate-800"
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
+              {FILE_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <div className="relative flex items-center">
+              <Tag className="pointer-events-none absolute left-3 z-10 h-3.5 w-3.5 text-slate-500" />
+              <select
+                value={tagFilter}
+                onChange={(e) => setTagFilter(e.target.value)}
+                aria-label="Lọc theo nhãn"
+                className="glass-control rounded-full py-2.5 pr-3.5 pl-8 text-sm text-slate-800"
+              >
+                <option value="">Tất cả nhãn</option>
+                {availableTags.map((tag) => (
+                  <option key={tag} value={tag}>
+                    #{tag}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
         </div>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          onChange={handleFileSelect}
-          disabled={uploading}
-          className="hidden"
-          aria-label="Chọn tệp để tải lên"
-        />
+        {/* Action buttons */}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            onChange={handleFilesUpload}
+            disabled={uploading}
+            className="hidden"
+            aria-label="Chọn tệp để tải lên"
+          />
+          <input
+            ref={folderInputRef}
+            type="file"
+            multiple
+            onChange={handleFolderUpload}
+            disabled={uploading}
+            className="hidden"
+            aria-label="Chọn thư mục để tải lên"
+          />
 
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={uploading}
-          className="glass-btn-primary inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-4.5 py-2.5 text-sm font-semibold disabled:opacity-60"
-        >
-          {uploading ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Upload className="h-4 w-4" />
-          )}
-          <span>{uploading ? "Đang tải lên…" : "Tải tệp lên"}</span>
-        </button>
+          <button
+            type="button"
+            onClick={openCreateFolderModal}
+            disabled={uploading}
+            className="glass-control inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-slate-800 transition-all duration-150 hover:-translate-y-px hover:shadow-md disabled:opacity-60"
+          >
+            <FolderPlus className="h-4 w-4 text-sky-700" />
+            <span>Tạo thư mục</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => folderInputRef.current?.click()}
+            disabled={uploading}
+            className="glass-control inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-slate-800 transition-all duration-150 hover:-translate-y-px hover:shadow-md disabled:opacity-60"
+          >
+            <FolderUp className="h-4 w-4 text-sky-700" />
+            <span>Tải thư mục</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+            className="glass-btn-primary inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-4.5 py-2 text-sm font-semibold disabled:opacity-60"
+          >
+            {uploading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Upload className="h-4 w-4" />
+            )}
+            <span>{uploading ? "Đang tải lên…" : "Tải tệp"}</span>
+          </button>
+        </div>
       </div>
 
-      {/* Upload progress card */}
-      {uploading && uploadFileName && (
-        <div
-          aria-live="polite"
-          className="glass-surface rounded-[24px] p-4"
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-slate-900">
-                {uploadFileName}
-              </p>
-              <p className="mt-0.5 text-xs text-slate-500">{uploadStage}</p>
-            </div>
-            <span className="shrink-0 text-sm font-semibold text-sky-700">
-              {uploadProgress}%
-            </span>
+      {/* Navigation breadcrumbs or Search banner */}
+      {isSearch ? (
+        <div className="glass-surface flex flex-wrap items-center justify-between gap-2 rounded-[20px] px-4 py-2.5">
+          <div className="flex items-center gap-2 text-sm font-medium text-slate-800">
+            <Search className="h-4 w-4 shrink-0 text-sky-600" />
+            <span>Kết quả tìm kiếm toàn bộ thư mục</span>
           </div>
-          <div
-            role="progressbar"
-            aria-valuenow={uploadProgress}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-900/10"
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold text-slate-700 transition-all duration-150 hover:-translate-y-px hover:shadow-sm"
           >
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-sky-400 to-sky-600 transition-all duration-150"
-              style={{ width: `${uploadProgress}%` }}
-            />
-          </div>
+            <X className="h-3.5 w-3.5" />
+            <span>Xóa bộ lọc</span>
+          </button>
         </div>
+      ) : (
+        <nav
+          aria-label="Đường dẫn thư mục"
+          className="glass-surface flex flex-wrap items-center gap-1 rounded-[20px] px-3.5 py-2 text-sm"
+        >
+          <button
+            type="button"
+            onClick={() => handleNavigateFolder(null)}
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors duration-150 ${
+              currentFolderId === null
+                ? "font-semibold text-sky-700"
+                : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
+            }`}
+          >
+            <Home className="h-3.5 w-3.5 shrink-0" />
+            <span>Tệp tin</span>
+          </button>
+
+          {breadcrumbs.map((crumb, index) => {
+            const isLast = index === breadcrumbs.length - 1;
+            return (
+              <span key={crumb.id} className="inline-flex items-center gap-1">
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <button
+                  type="button"
+                  onClick={() => handleNavigateFolder(crumb.id)}
+                  className={`max-w-[200px] truncate rounded-full px-2.5 py-1 transition-colors duration-150 ${
+                    isLast
+                      ? "font-semibold text-sky-700"
+                      : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
+                  }`}
+                >
+                  {crumb.name}
+                </button>
+              </span>
+            );
+          })}
+        </nav>
       )}
+
+      {/* Upload progress & summary */}
+      <UploadProgressPanel
+        progress={uploadProgress}
+        summary={uploadSummary}
+        onDismissSummary={() => setUploadSummary(null)}
+      />
 
       {actionError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200/80 bg-rose-50/85 px-4 py-2.5 text-sm text-rose-700 backdrop-blur-sm"
+          className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200/80 bg-rose-50/85 px-4 py-2.5 text-sm text-rose-700"
         >
           <span>{actionError}</span>
           <button
             type="button"
             onClick={() => setActionError(null)}
             aria-label="Đóng thông báo lỗi"
-            className="rounded-full p-1 hover:bg-rose-100/80"
+            className="rounded-full p-1 transition-colors hover:bg-rose-100/80"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -432,92 +938,202 @@ export function FilesView() {
           <p className="text-sm text-rose-700">{error}</p>
           <button
             type="button"
-            onClick={() => void fetchFiles(activeQuery)}
+            onClick={() => void refreshCurrent()}
             className="glass-btn-primary mt-3 rounded-full px-4.5 py-2 text-sm font-semibold"
           >
             Thử lại
           </button>
         </div>
-      ) : files.length === 0 ? (
+      ) : !hasItems ? (
         <div className="glass-surface rounded-[28px] p-10 text-center">
           <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-white/60 bg-sky-500/15 text-sky-700">
             <FolderOpen className="h-5 w-5" />
           </div>
-          {activeQuery ? (
+          {isSearch || hasFilters ? (
             <>
               <h2 className="text-base font-semibold text-slate-900">
-                Không tìm thấy tệp tin phù hợp
+                Không tìm thấy mục phù hợp
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Thử đổi từ khóa tìm kiếm hoặc xóa bộ lọc hiện tại.
+                Thử đổi từ khóa tìm kiếm, loại tệp hoặc nhãn lọc hiện tại.
               </p>
               <button
                 type="button"
-                onClick={() => {
-                  setSearchInput("");
-                  setActiveQuery("");
-                }}
-                className="glass-control mt-4 rounded-full px-4.5 py-2 text-sm font-medium text-slate-700"
+                onClick={clearFilters}
+                className="glass-control mt-4 rounded-full px-4.5 py-2 text-sm font-medium text-slate-700 transition-all duration-150 hover:-translate-y-px hover:shadow-md"
               >
-                Xóa tìm kiếm
+                Xóa bộ lọc
               </button>
             </>
           ) : (
             <>
               <h2 className="text-base font-semibold text-slate-900">
-                Chưa có tệp tin nào
+                {currentFolderId ? "Thư mục này đang trống" : "Chưa có tệp tin nào"}
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Tải tệp lên để lưu trữ an toàn và đồng bộ trên Google Drive.
+                Tạo thư mục mới hoặc tải tệp lên để lưu trữ an toàn trên Google Drive.
               </p>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploading}
-                className="glass-btn-primary mt-4 inline-flex items-center gap-2 rounded-full px-4.5 py-2 text-sm font-semibold disabled:opacity-60"
-              >
-                <Upload className="h-4 w-4" />
-                <span>Tải tệp đầu tiên</span>
-              </button>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={openCreateFolderModal}
+                  disabled={uploading}
+                  className="glass-control inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-slate-800 transition-all duration-150 hover:-translate-y-px hover:shadow-md disabled:opacity-60"
+                >
+                  <FolderPlus className="h-4 w-4 text-sky-700" />
+                  <span>Tạo thư mục</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploading}
+                  className="glass-btn-primary inline-flex items-center gap-2 rounded-full px-4.5 py-2 text-sm font-semibold disabled:opacity-60"
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>Tải tệp lên</span>
+                </button>
+              </div>
             </>
           )}
         </div>
       ) : (
         <div className="grid gap-3">
+          {/* Folders first */}
+          {folders.map((folder) => (
+            <article
+              key={`folder-${folder.id}`}
+              className="glass-surface flex flex-wrap items-start justify-between gap-3 rounded-[24px] p-4 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] sm:items-center"
+            >
+              <button
+                type="button"
+                onClick={() => handleNavigateFolder(folder.id)}
+                className="flex min-w-0 flex-1 items-start gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 sm:items-center"
+              >
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-amber-500/20 bg-amber-400/20 text-amber-700">
+                  <Folder className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="truncate text-sm font-semibold text-slate-900">
+                      {folder.name}
+                    </h3>
+                    {isSearch && folder.folderPath && (
+                      <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-slate-900/10 bg-white/60 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        <FolderOpen className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{folder.folderPath}</span>
+                      </span>
+                    )}
+                  </div>
+                  {folder.description && (
+                    <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
+                      {folder.description}
+                    </p>
+                  )}
+                  {folder.tags.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {folder.tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-800"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </button>
+
+              <div className="flex shrink-0 items-center gap-1.5 self-center">
+                <button
+                  type="button"
+                  onClick={() => openEditFolderModal(folder)}
+                  aria-label={`Sửa thư mục ${folder.name}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:scale-105 hover:bg-white/85 hover:shadow-sm"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Sửa</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openMoveModal({ kind: "folder", item: folder })}
+                  aria-label={`Di chuyển thư mục ${folder.name}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:scale-105 hover:bg-white/85 hover:shadow-sm"
+                >
+                  <FolderInput className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Di chuyển</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openDeleteModal({ kind: "folder", item: folder })}
+                  aria-label={`Xóa thư mục ${folder.name}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-rose-500/20 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 transition-all duration-150 hover:scale-105 hover:bg-rose-500/20 hover:shadow-sm"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Xóa</span>
+                </button>
+              </div>
+            </article>
+          ))}
+
+          {/* Files */}
           {files.map((file) => {
             const Icon = getFileIcon(file.mimeType);
             const isDownloading = downloadingId === file.id;
-            const isDeleting = deletingId === file.id;
-            const isConfirmingDelete = confirmDeleteId === file.id;
 
             return (
               <article
                 key={file.id}
-                className="glass-surface flex flex-wrap items-center justify-between gap-3 rounded-[24px] p-4 transition hover:bg-white/80"
+                className="glass-surface flex flex-wrap items-start justify-between gap-3 rounded-[24px] p-4 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] sm:items-center"
               >
-                <div className="flex min-w-0 flex-1 items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white/60 bg-sky-500/15 text-sky-700">
                     <Icon className="h-5 w-5" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h3 className="truncate text-sm font-semibold text-slate-900">
-                      {file.name}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="truncate text-sm font-semibold text-slate-900">
+                        {file.name}
+                      </h3>
+                      {isSearch && file.folderPath && (
+                        <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-slate-900/10 bg-white/60 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                          <FolderOpen className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{file.folderPath}</span>
+                        </span>
+                      )}
+                    </div>
+                    {file.description && (
+                      <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
+                        {file.description}
+                      </p>
+                    )}
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
                       <span>{formatBytes(file.sizeBytes)}</span>
                       <span aria-hidden="true">•</span>
                       <span>Tải lên ngày {formatDate(file.createdAt)}</span>
                     </p>
+                    {file.tags.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {file.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="inline-flex items-center rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-800"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-1.5 self-center">
                   <button
                     type="button"
                     onClick={() => void handleDownload(file)}
-                    disabled={isDownloading || isDeleting}
+                    disabled={isDownloading}
                     aria-label={`Tải xuống ${file.name}`}
-                    className="glass-control inline-flex items-center gap-1.5 rounded-full border-sky-200/80 bg-sky-50/75 px-3 py-1.5 text-xs font-medium text-sky-800 hover:bg-sky-100/90 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-sky-200/80 bg-sky-50/80 px-3 py-1.5 text-xs font-medium text-sky-800 transition-all duration-150 hover:scale-105 hover:bg-sky-100 hover:shadow-sm disabled:opacity-50"
                   >
                     {isDownloading ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -528,45 +1144,94 @@ export function FilesView() {
                       {isDownloading ? "Đang tải…" : "Tải xuống"}
                     </span>
                   </button>
-
-                  {isConfirmingDelete ? (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(file.id)}
-                        disabled={isDeleting}
-                        className="glass-btn-coral inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-60"
-                      >
-                        {isDeleting && <Loader2 className="h-3 w-3 animate-spin" />}
-                        <span>Xác nhận</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        disabled={isDeleting}
-                        className="glass-control rounded-full px-2.5 py-1.5 text-xs font-medium text-slate-700"
-                      >
-                        Hủy
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(file.id)}
-                      disabled={isDeleting || isDownloading}
-                      aria-label={`Xóa tệp ${file.name}`}
-                      className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-rose-600 disabled:opacity-50"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Xóa</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setEditingFile(file)}
+                    aria-label={`Sửa tệp ${file.name}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:scale-105 hover:bg-white/85 hover:shadow-sm"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Sửa</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void openMoveModal({ kind: "file", item: file })}
+                    aria-label={`Di chuyển tệp ${file.name}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:scale-105 hover:bg-white/85 hover:shadow-sm"
+                  >
+                    <FolderInput className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Di chuyển</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void openDeleteModal({ kind: "file", item: file })}
+                    aria-label={`Xóa tệp ${file.name}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-rose-500/20 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-700 transition-all duration-150 hover:scale-105 hover:bg-rose-500/20 hover:shadow-sm"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Xóa</span>
+                  </button>
                 </div>
               </article>
             );
           })}
         </div>
       )}
+
+      {/* Modals */}
+      <FolderModal
+        open={folderModalOpen}
+        mode={folderModalMode}
+        initialFolder={editingFolder}
+        onClose={() => {
+          setFolderModalOpen(false);
+          setEditingFolder(null);
+        }}
+        onSubmit={handleFolderModalSubmit}
+      />
+
+      <FileEditModal
+        open={editingFile !== null}
+        file={editingFile}
+        onClose={() => setEditingFile(null)}
+        onSubmit={handleFileEditSubmit}
+      />
+
+      <MoveModal
+        open={moveTarget !== null}
+        itemKind={moveTarget?.kind ?? "file"}
+        itemName={moveTarget?.item.name ?? ""}
+        currentParentId={
+          moveTarget
+            ? moveTarget.kind === "folder"
+              ? moveTarget.item.parentId
+              : moveTarget.item.folderId
+            : null
+        }
+        excludeFolderId={moveTarget?.kind === "folder" ? moveTarget.item.id : null}
+        tree={moveTree}
+        loading={moveTreeLoading}
+        onClose={() => setMoveTarget(null)}
+        onMove={handleMoveSubmit}
+      />
+
+      <DeleteConfirmModal
+        open={deleteTarget !== null}
+        itemKind={deleteTarget?.kind ?? "file"}
+        itemName={deleteTarget?.item.name ?? ""}
+        stats={deleteStats}
+        loadingStats={deleteStatsLoading}
+        deleting={deleting}
+        error={deleteError}
+        onClose={() => {
+          if (!deleting) {
+            setDeleteTarget(null);
+            setDeleteStats(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={handleDeleteConfirm}
+      />
     </div>
   );
 }
