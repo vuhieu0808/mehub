@@ -1,682 +1,633 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { Loader2, X } from "lucide-react";
+import { useAnimatedPresence } from "../../components/Motion";
+import { apiFetch } from "../../lib/api";
+import type { NoteGroup, NoteItem, NoteViewMode } from "../../lib/types";
+import { NoteModal, type NoteFormPayload } from "./NoteModal";
+import { NotesBoardView } from "./NotesBoardView";
+import { NotesHeader } from "./NotesHeader";
+import { NotesLibraryView } from "./NotesLibraryView";
 import {
-  Loader2,
-  Pencil,
-  Pin,
-  PinOff,
-  Plus,
-  Search,
-  StickyNote,
-  Tag,
-  Trash2,
-  X,
-} from "lucide-react";
-import { ApiError, apiFetch } from "../../lib/api";
-import type { NoteItem } from "../../lib/types";
+  buildNoteTags,
+  DEFAULT_NOTE_GROUPS,
+  getNoteGroupKey,
+  mapNoteError,
+  NOTE_GROUP_COLORS,
+  NOTE_VIEW_MODE_STORAGE_KEY,
+  sortNotes,
+  UNGROUPED_KEY,
+} from "./noteUtils";
 
-function parseTags(input: string): string[] {
-  const seen = new Set<string>();
-  for (const part of input.split(",")) {
-    const tag = part.trim();
-    if (tag && !seen.has(tag)) {
-      seen.add(tag);
-    }
+function loadInitialMode(): NoteViewMode {
+  try {
+    const saved = localStorage.getItem(NOTE_VIEW_MODE_STORAGE_KEY);
+    if (saved === "board" || saved === "library") return saved;
+  } catch {
+    // ignore storage errors
   }
-  return Array.from(seen);
-}
-
-function sortNotes(items: NoteItem[]): NoteItem[] {
-  return [...items].sort((a, b) => {
-    if (a.isPinned !== b.isPinned) {
-      return a.isPinned ? -1 : 1;
-    }
-    return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-  });
-}
-
-function formatDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
-
-function mapNoteError(err: unknown, fallback: string): string {
-  if (err instanceof ApiError) {
-    switch (err.code) {
-      case "INVALID_INPUT":
-        return "Dữ liệu ghi chú không hợp lệ. Vui lòng kiểm tra lại.";
-      case "NOT_FOUND":
-        return "Không tìm thấy ghi chú hoặc ghi chú đã bị xóa.";
-      default:
-        return err.message || fallback;
-    }
-  }
-  return fallback;
+  return "board";
 }
 
 export function NotesView() {
   const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [groups, setGroups] = useState<NoteGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  const [searchInput, setSearchInput] = useState("");
-  const [activeQuery, setActiveQuery] = useState("");
-  const [selectedTag, setSelectedTag] = useState<string | null>(null);
-
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
-  const [tagsInput, setTagsInput] = useState("");
-  const [isPinned, setIsPinned] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const [togglingPinId, setTogglingPinId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setActiveQuery(searchInput.trim());
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
+  const [mode, setMode] = useState<NoteViewMode>(loadInitialMode);
+  const [animateMode, setAnimateMode] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
-  const fetchNotes = useCallback(async (query: string, signal?: AbortSignal) => {
+  const [selectedGroupKey, setSelectedGroupKey] = useState<string>("");
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+
+  const [multiSelect, setMultiSelect] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingNote, setEditingNote] = useState<NoteItem | null>(null);
+  const [modalDefaultGroup, setModalDefaultGroup] = useState<string | null>(null);
+  const [modalSaving, setModalSaving] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  const [addGroupOpen, setAddGroupOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupColor, setNewGroupColor] = useState<string>(NOTE_GROUP_COLORS[0].key);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [addGroupError, setAddGroupError] = useState<string | null>(null);
+  const { shouldRender: renderAddGroup, isExiting: addGroupExiting } = useAnimatedPresence(
+    addGroupOpen,
+    180
+  );
+
+  const loadData = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const path = query
-        ? `/api/notes?q=${encodeURIComponent(query)}`
-        : "/api/notes";
-      const data = await apiFetch<{ notes: NoteItem[] }>(path, { signal });
-      setNotes(sortNotes(data.notes));
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        return;
+      const [notesRes, groupsRes] = await Promise.all([
+        apiFetch<{ notes: NoteItem[] }>("/api/notes", { signal }),
+        apiFetch<{ groups: NoteGroup[] }>("/api/note-groups", { signal }),
+      ]);
+      if (signal?.aborted) return;
+
+      let resolvedGroups = groupsRes.groups;
+      if (resolvedGroups.length === 0) {
+        const seeded = await apiFetch<{ groups: NoteGroup[] }>("/api/note-groups/batch", {
+          method: "POST",
+          body: JSON.stringify({ groups: DEFAULT_NOTE_GROUPS }),
+          signal,
+        });
+        if (signal?.aborted) return;
+        resolvedGroups = seeded.groups;
       }
+
+      setNotes(sortNotes(notesRes.notes));
+      setGroups(resolvedGroups);
+      setSelectedGroupKey((prev) => {
+        if (prev && (prev === UNGROUPED_KEY || resolvedGroups.some((g) => g.name === prev))) {
+          return prev;
+        }
+        return resolvedGroups[0]?.name ?? UNGROUPED_KEY;
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       setError(mapNoteError(err, "Không thể tải danh sách ghi chú."));
     } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-      }
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetchNotes(activeQuery, controller.signal);
+    void loadData(controller.signal);
     return () => controller.abort();
-  }, [activeQuery, fetchNotes]);
+  }, [loadData]);
 
-  const availableTags = useMemo(() => {
-    const tagSet = new Set<string>();
-    for (const note of notes) {
-      for (const tag of note.tags) {
-        tagSet.add(tag);
-      }
+  function handleChangeMode(next: NoteViewMode) {
+    if (next === mode) return;
+    setAnimateMode(true);
+    setMode(next);
+    setMultiSelect(false);
+    setSelectedIds(new Set());
+    try {
+      localStorage.setItem(NOTE_VIEW_MODE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
     }
-    return Array.from(tagSet).sort((a, b) => a.localeCompare(b, "vi"));
-  }, [notes]);
-
-  useEffect(() => {
-    if (selectedTag && !availableTags.includes(selectedTag)) {
-      setSelectedTag(null);
-    }
-  }, [availableTags, selectedTag]);
-
-  const displayedNotes = useMemo(() => {
-    if (!selectedTag) return notes;
-    return notes.filter((note) => note.tags.includes(selectedTag));
-  }, [notes, selectedTag]);
-
-  function openCreateForm() {
-    setEditingId(null);
-    setTitle("");
-    setContent("");
-    setTagsInput("");
-    setIsPinned(false);
-    setFormError(null);
-    setIsFormOpen(true);
   }
 
-  function openEditForm(note: NoteItem) {
-    setEditingId(note.id);
-    setTitle(note.title);
-    setContent(note.content);
-    setTagsInput(note.tags.join(", "));
-    setIsPinned(note.isPinned);
-    setFormError(null);
-    setIsFormOpen(true);
+  const filteredNotes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return notes;
+    return notes.filter((n) => {
+      const hay = `${n.title} ${n.content} ${n.tags.join(" ")}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [notes, searchQuery]);
+
+  async function handleCreateGroup(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const trimmed = newGroupName.trim();
+    if (!trimmed) {
+      setAddGroupError("Vui lòng nhập tên nhóm.");
+      return;
+    }
+    setCreatingGroup(true);
+    setAddGroupError(null);
+    try {
+      const res = await apiFetch<{ group: NoteGroup }>("/api/note-groups", {
+        method: "POST",
+        body: JSON.stringify({ name: trimmed, color: newGroupColor }),
+      });
+      setGroups((prev) => [...prev, res.group]);
+      setSelectedGroupKey(res.group.name);
+      setNewGroupName("");
+      setAddGroupOpen(false);
+    } catch (err) {
+      setAddGroupError(mapNoteError(err, "Không thể tạo nhóm mới."));
+    } finally {
+      setCreatingGroup(false);
+    }
   }
 
-  function closeForm() {
-    if (saving) return;
-    setIsFormOpen(false);
-    setEditingId(null);
-    setFormError(null);
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
-      setFormError("Vui lòng nhập tiêu đề ghi chú.");
-      return;
-    }
-    if (trimmedTitle.length > 200) {
-      setFormError("Tiêu đề tối đa 200 ký tự.");
-      return;
-    }
-
-    const tags = parseTags(tagsInput);
-    if (tags.length > 20) {
-      setFormError("Tối đa 20 thẻ cho mỗi ghi chú.");
-      return;
-    }
-    if (tags.some((tag) => tag.length > 40)) {
-      setFormError("Mỗi thẻ tối đa 40 ký tự.");
-      return;
-    }
-
-    setSaving(true);
-    setFormError(null);
+  async function handleRenameGroup(groupId: string, oldName: string, newName: string) {
+    const trimmed = newName.trim();
+    if (!trimmed || trimmed === oldName) return;
+    const prevGroups = groups;
+    const prevNotes = notes;
     setActionError(null);
+    setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, name: trimmed } : g)));
+    setNotes((prev) =>
+      prev.map((n) =>
+        n.tags[0] === oldName ? { ...n, tags: [trimmed, ...n.tags.slice(1)] } : n
+      )
+    );
+    if (selectedGroupKey === oldName) setSelectedGroupKey(trimmed);
 
     try {
-      const payload = {
-        title: trimmedTitle,
-        content,
-        tags,
-        isPinned,
-      };
+      const res = await apiFetch<{ group: NoteGroup }>(`/api/note-groups/${groupId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: trimmed }),
+      });
+      setGroups((prev) => prev.map((g) => (g.id === groupId ? res.group : g)));
+    } catch (err) {
+      setGroups(prevGroups);
+      setNotes(prevNotes);
+      if (selectedGroupKey === trimmed) setSelectedGroupKey(oldName);
+      setActionError(mapNoteError(err, "Không thể đổi tên nhóm."));
+    }
+  }
 
-      if (editingId) {
-        const data = await apiFetch<{ note: NoteItem }>(`/api/notes/${editingId}`, {
+  async function handleChangeGroupColor(groupId: string, color: string) {
+    const prevGroups = groups;
+    setActionError(null);
+    setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, color } : g)));
+    try {
+      const res = await apiFetch<{ group: NoteGroup }>(`/api/note-groups/${groupId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ color }),
+      });
+      setGroups((prev) => prev.map((g) => (g.id === groupId ? res.group : g)));
+    } catch (err) {
+      setGroups(prevGroups);
+      setActionError(mapNoteError(err, "Không thể đổi màu nhóm."));
+    }
+  }
+
+  async function handleDeleteGroup(groupId: string, name: string) {
+    const prevGroups = groups;
+    const prevNotes = notes;
+    const remaining = groups.filter((g) => g.id !== groupId);
+    setActionError(null);
+    setGroups(remaining);
+    setNotes((prev) =>
+      prev.map((n) => (n.tags.includes(name) ? { ...n, tags: n.tags.filter((t) => t !== name) } : n))
+    );
+    if (selectedGroupKey === name) {
+      setSelectedGroupKey(remaining[0]?.name ?? UNGROUPED_KEY);
+    }
+
+    try {
+      await apiFetch<void>(`/api/note-groups/${groupId}`, { method: "DELETE" });
+    } catch (err) {
+      setGroups(prevGroups);
+      setNotes(prevNotes);
+      setActionError(mapNoteError(err, "Không thể xóa nhóm."));
+    }
+  }
+
+  async function handleReorderGroups(fromId: string, toIndex: number) {
+    const fromIdx = groups.findIndex((g) => g.id === fromId);
+    if (fromIdx === -1 || fromIdx === toIndex) return;
+    const prevGroups = groups;
+    const next = [...groups];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(Math.max(0, Math.min(toIndex, next.length)), 0, moved);
+    setGroups(next);
+    try {
+      const res = await apiFetch<{ groups: NoteGroup[] }>("/api/note-groups/reorder", {
+        method: "PATCH",
+        body: JSON.stringify({ ids: next.map((g) => g.id) }),
+      });
+      setGroups(res.groups);
+    } catch (err) {
+      setGroups(prevGroups);
+      setActionError(mapNoteError(err, "Không thể lưu thứ tự nhóm."));
+    }
+  }
+
+  function openCreateModal(groupName: string | null) {
+    setEditingNote(null);
+    setModalDefaultGroup(groupName);
+    setModalError(null);
+    setModalOpen(true);
+  }
+
+  function openEditModal(note: NoteItem) {
+    setEditingNote(note);
+    setModalDefaultGroup(null);
+    setModalError(null);
+    setModalOpen(true);
+  }
+
+  async function handleModalSave(payload: NoteFormPayload) {
+    setModalSaving(true);
+    setModalError(null);
+    try {
+      if (editingNote) {
+        const res = await apiFetch<{ note: NoteItem }>(`/api/notes/${editingNote.id}`, {
           method: "PATCH",
           body: JSON.stringify(payload),
         });
         setNotes((prev) =>
-          sortNotes(prev.map((item) => (item.id === editingId ? data.note : item)))
+          sortNotes(prev.map((n) => (n.id === res.note.id ? res.note : n)))
         );
       } else {
-        const data = await apiFetch<{ note: NoteItem }>("/api/notes", {
+        const res = await apiFetch<{ note: NoteItem }>("/api/notes", {
           method: "POST",
           body: JSON.stringify(payload),
         });
-        setNotes((prev) => sortNotes([data.note, ...prev]));
+        setNotes((prev) => sortNotes([res.note, ...prev]));
       }
-
-      setIsFormOpen(false);
-      setEditingId(null);
-      setTitle("");
-      setContent("");
-      setTagsInput("");
-      setIsPinned(false);
+      setModalOpen(false);
     } catch (err) {
-      setFormError(mapNoteError(err, "Không thể lưu ghi chú. Vui lòng thử lại."));
+      setModalError(mapNoteError(err, "Không thể lưu ghi chú."));
     } finally {
-      setSaving(false);
+      setModalSaving(false);
     }
   }
 
-  async function handleTogglePin(note: NoteItem) {
-    setTogglingPinId(note.id);
+  async function handleInlineCreate(groupName: string | null) {
     setActionError(null);
     try {
-      const data = await apiFetch<{ note: NoteItem }>(`/api/notes/${note.id}`, {
+      const res = await apiFetch<{ note: NoteItem }>("/api/notes", {
+        method: "POST",
+        body: JSON.stringify({
+          title: "Ghi chú mới",
+          content: "",
+          tags: groupName ? [groupName] : [],
+          isPinned: false,
+        }),
+      });
+      setNotes((prev) => sortNotes([res.note, ...prev]));
+      setSelectedGroupKey(groupName ?? UNGROUPED_KEY);
+      setSelectedNoteId(res.note.id);
+    } catch (err) {
+      setActionError(mapNoteError(err, "Không thể tạo ghi chú mới."));
+    }
+  }
+
+  async function handleInlineUpdate(noteId: string, payload: NoteFormPayload): Promise<boolean> {
+    try {
+      const res = await apiFetch<{ note: NoteItem }>(`/api/notes/${noteId}`, {
         method: "PATCH",
-        body: JSON.stringify({ isPinned: !note.isPinned }),
+        body: JSON.stringify(payload),
       });
       setNotes((prev) =>
-        sortNotes(prev.map((item) => (item.id === note.id ? data.note : item)))
+        sortNotes(prev.map((n) => (n.id === noteId ? res.note : n)))
       );
+      return true;
     } catch (err) {
-      setActionError(mapNoteError(err, "Không thể cập nhật trạng thái ghim."));
-    } finally {
-      setTogglingPinId(null);
+      setActionError(mapNoteError(err, "Không thể lưu thay đổi ghi chú."));
+      return false;
     }
   }
 
-  async function handleDelete(noteId: string) {
-    setDeletingId(noteId);
+  async function handleDeleteNote(note: NoteItem) {
     setActionError(null);
     try {
-      await apiFetch<void>(`/api/notes/${noteId}`, { method: "DELETE" });
-      setNotes((prev) => prev.filter((item) => item.id !== noteId));
-      setConfirmDeleteId(null);
-      if (editingId === noteId) {
-        setIsFormOpen(false);
-        setEditingId(null);
-      }
+      await apiFetch<void>(`/api/notes/${note.id}`, { method: "DELETE" });
+      setNotes((prev) => prev.filter((n) => n.id !== note.id));
+      if (selectedNoteId === note.id) setSelectedNoteId(null);
+      if (editingNote?.id === note.id) setModalOpen(false);
     } catch (err) {
       setActionError(mapNoteError(err, "Không thể xóa ghi chú."));
-    } finally {
-      setDeletingId(null);
     }
   }
 
-  function clearFilters() {
-    setSearchInput("");
-    setActiveQuery("");
-    setSelectedTag(null);
+  function handleToggleSelect(noteId: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(noteId)) next.delete(noteId);
+      else next.add(noteId);
+      return next;
+    });
   }
 
-  const hasFilters = Boolean(activeQuery || selectedTag);
+  async function handleBulkPin(pin: boolean) {
+    const ids = Array.from(selectedIds);
+    if (!ids.length) return;
+    setBulkBusy(true);
+    setActionError(null);
+    const results = await Promise.allSettled(
+      ids.map((id) =>
+        apiFetch<{ note: NoteItem }>(`/api/notes/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ isPinned: pin }),
+        })
+      )
+    );
+    const updatedMap = new Map<string, NoteItem>();
+    const failedIds = new Set<string>();
+    results.forEach((r, idx) => {
+      if (r.status === "fulfilled") updatedMap.set(ids[idx], r.value.note);
+      else failedIds.add(ids[idx]);
+    });
+    setNotes((prev) => sortNotes(prev.map((n) => updatedMap.get(n.id) ?? n)));
+    setSelectedIds(failedIds);
+    if (failedIds.size > 0) {
+      setActionError(`Không thể cập nhật ghim cho ${failedIds.size} ghi chú.`);
+    } else {
+      setMultiSelect(false);
+    }
+    setBulkBusy(false);
+  }
+
+  async function handleBulkMoveGroup(groupName: string | null) {
+    const ids = Array.from(selectedIds);
+    if (!ids.length) return;
+    setBulkBusy(true);
+    setActionError(null);
+    const results = await Promise.allSettled(
+      ids.map((id) => {
+        const current = notes.find((n) => n.id === id);
+        if (!current) return Promise.reject(new Error("Missing note"));
+        const currentGroup = getNoteGroupKey(current, groups);
+        const extra = currentGroup === UNGROUPED_KEY ? current.tags : current.tags.slice(1);
+        const tags = buildNoteTags(groupName, extra);
+        return apiFetch<{ note: NoteItem }>(`/api/notes/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ tags }),
+        });
+      })
+    );
+    const updatedMap = new Map<string, NoteItem>();
+    const failedIds = new Set<string>();
+    results.forEach((r, idx) => {
+      if (r.status === "fulfilled") updatedMap.set(ids[idx], r.value.note);
+      else failedIds.add(ids[idx]);
+    });
+    setNotes((prev) => sortNotes(prev.map((n) => updatedMap.get(n.id) ?? n)));
+    setSelectedIds(failedIds);
+    if (failedIds.size > 0) {
+      setActionError(`Không thể chuyển nhóm cho ${failedIds.size} ghi chú.`);
+    } else {
+      setMultiSelect(false);
+    }
+    setBulkBusy(false);
+  }
+
+  async function handleBulkDelete() {
+    const ids = Array.from(selectedIds);
+    if (!ids.length) return;
+    setBulkBusy(true);
+    setActionError(null);
+    const results = await Promise.allSettled(
+      ids.map((id) => apiFetch<void>(`/api/notes/${id}`, { method: "DELETE" }))
+    );
+    const deletedIds = new Set<string>();
+    const failedIds = new Set<string>();
+    results.forEach((r, idx) => {
+      if (r.status === "fulfilled") deletedIds.add(ids[idx]);
+      else failedIds.add(ids[idx]);
+    });
+    setNotes((prev) => prev.filter((n) => !deletedIds.has(n.id)));
+    if (selectedNoteId && deletedIds.has(selectedNoteId)) setSelectedNoteId(null);
+    setSelectedIds(failedIds);
+    if (failedIds.size > 0) {
+      setActionError(`Không thể xóa ${failedIds.size} ghi chú.`);
+    } else {
+      setMultiSelect(false);
+    }
+    setBulkBusy(false);
+  }
 
   return (
     <div className="space-y-4">
-      {/* Toolbar */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-slate-500" />
-          <input
-            type="search"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Tìm ghi chú theo tiêu đề hoặc nội dung…"
-            aria-label="Tìm kiếm ghi chú"
-            className="glass-control w-full rounded-full py-2.5 pr-9 pl-10 text-sm text-slate-900 placeholder:text-slate-500"
-          />
-          {searchInput && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchInput("");
-                setActiveQuery("");
-              }}
-              aria-label="Xóa từ khóa tìm kiếm"
-              className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1 text-slate-500 hover:bg-white/70 hover:text-slate-700"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={openCreateForm}
-          className="glass-btn-primary inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-4.5 py-2.5 text-sm font-semibold"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Ghi chú mới</span>
-        </button>
-      </div>
-
-      {/* Tag filter chips */}
-      {availableTags.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2" aria-label="Lọc theo thẻ">
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-600">
-            <Tag className="h-3.5 w-3.5" />
-            Thẻ:
-          </span>
-          <button
-            type="button"
-            onClick={() => setSelectedTag(null)}
-            className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-              selectedTag === null
-                ? "glass-btn-primary"
-                : "glass-control text-slate-700"
-            }`}
-          >
-            Tất cả
-          </button>
-          {availableTags.map((tag) => {
-            const active = selectedTag === tag;
-            return (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => setSelectedTag(active ? null : tag)}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                  active
-                    ? "glass-btn-primary"
-                    : "glass-control text-slate-700"
-                }`}
-              >
-                #{tag}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Inline Create / Edit form */}
-      {isFormOpen && (
-        <form
-          onSubmit={handleSubmit}
-          className="glass-surface space-y-4 rounded-[28px] p-5 sm:p-6"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-slate-900">
-              {editingId ? "Chỉnh sửa ghi chú" : "Tạo ghi chú mới"}
-            </h2>
-            <button
-              type="button"
-              onClick={closeForm}
-              disabled={saving}
-              aria-label="Đóng biểu mẫu"
-              className="rounded-full p-1.5 text-slate-500 hover:bg-white/70 hover:text-slate-700 disabled:opacity-50"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div>
-            <label
-              htmlFor="note-title"
-              className="mb-1.5 block text-sm font-medium text-slate-700"
-            >
-              Tiêu đề
-            </label>
-            <input
-              id="note-title"
-              type="text"
-              required
-              maxLength={200}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ví dụ: Ý tưởng dự án tuần tới"
-              disabled={saving}
-              className="glass-control w-full rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="note-content"
-              className="mb-1.5 block text-sm font-medium text-slate-700"
-            >
-              Nội dung (văn bản / Markdown)
-            </label>
-            <textarea
-              id="note-content"
-              rows={5}
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder="Nhập nội dung ghi chú hoặc Markdown..."
-              disabled={saving}
-              className="glass-control w-full rounded-2xl px-3.5 py-2.5 font-mono text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
-            />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
-            <div>
-              <label
-                htmlFor="note-tags"
-                className="mb-1.5 block text-sm font-medium text-slate-700"
-              >
-                Thẻ (phân cách bằng dấu phẩy)
-              </label>
-              <input
-                id="note-tags"
-                type="text"
-                value={tagsInput}
-                onChange={(e) => setTagsInput(e.target.value)}
-                placeholder="học tập, công việc, ý tưởng"
-                disabled={saving}
-                className="glass-control w-full rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
-              />
-            </div>
-
-            <label className="glass-control inline-flex cursor-pointer items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-sm font-medium text-slate-700 select-none">
-              <input
-                type="checkbox"
-                checked={isPinned}
-                onChange={(e) => setIsPinned(e.target.checked)}
-                disabled={saving}
-                className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-              />
-              <span>Ghim ghi chú lên đầu</span>
-            </label>
-          </div>
-
-          {formError && (
-            <div
-              role="alert"
-              className="rounded-2xl border border-rose-200/80 bg-rose-50/85 px-4 py-2.5 text-sm text-rose-700 backdrop-blur-sm"
-            >
-              {formError}
-            </div>
-          )}
-
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={closeForm}
-              disabled={saving}
-              className="glass-control rounded-full px-4.5 py-2 text-sm font-medium text-slate-700 disabled:opacity-50"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="glass-btn-primary inline-flex items-center gap-2 rounded-full px-4.5 py-2 text-sm font-semibold disabled:opacity-60"
-            >
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>{editingId ? "Cập nhật" : "Lưu ghi chú"}</span>
-            </button>
-          </div>
-        </form>
-      )}
+      <NotesHeader
+        mode={mode}
+        multiSelect={multiSelect}
+        searchQuery={searchQuery}
+        onChangeSearch={setSearchQuery}
+        onToggleMultiSelect={() => {
+          setMultiSelect((prev) => !prev);
+          setSelectedIds(new Set());
+        }}
+        onChangeMode={handleChangeMode}
+        onOpenAddGroup={() => {
+          setNewGroupName("");
+          setAddGroupError(null);
+          setAddGroupOpen(true);
+        }}
+        onOpenAddNote={() => openCreateModal(groups[0]?.name ?? null)}
+      />
 
       {actionError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200/80 bg-rose-50/85 px-4 py-2.5 text-sm text-rose-700 backdrop-blur-sm"
+          className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200/80 bg-rose-50/85 px-4 py-2 text-xs font-medium text-rose-700"
         >
           <span>{actionError}</span>
           <button
             type="button"
             onClick={() => setActionError(null)}
             aria-label="Đóng thông báo lỗi"
-            className="rounded-full p-1 hover:bg-rose-100/80"
+            className="rounded-full p-0.5 hover:bg-rose-100/80"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Loading / Error / Empty / List states */}
       {loading ? (
-        <div className="glass-surface flex flex-col items-center justify-center gap-3 rounded-[28px] py-14">
-          <Loader2 className="h-6 w-6 animate-spin text-sky-600" />
-          <p className="text-sm text-slate-500">Đang tải danh sách ghi chú…</p>
+        <div className="glass-surface flex items-center justify-center gap-2 rounded-[28px] py-16 text-sm text-slate-600">
+          <Loader2 className="h-5 w-5 animate-spin text-sky-600" />
+          <span>Đang tải ghi chú…</span>
         </div>
       ) : error ? (
-        <div className="glass-surface rounded-[28px] p-6 text-center">
+        <div className="glass-surface rounded-[28px] p-8 text-center">
           <p className="text-sm text-rose-700">{error}</p>
           <button
             type="button"
-            onClick={() => void fetchNotes(activeQuery)}
-            className="glass-btn-primary mt-3 rounded-full px-4.5 py-2 text-sm font-semibold"
+            onClick={() => void loadData()}
+            className="glass-btn-primary mt-3 rounded-full px-4 py-2 text-xs font-semibold"
           >
             Thử lại
           </button>
         </div>
-      ) : displayedNotes.length === 0 ? (
-        <div className="glass-surface rounded-[28px] p-10 text-center">
-          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-white/60 bg-sky-500/15 text-sky-700">
-            <StickyNote className="h-5 w-5" />
-          </div>
-          {hasFilters ? (
-            <>
-              <h2 className="text-base font-semibold text-slate-900">
-                Không tìm thấy ghi chú phù hợp
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Thử đổi từ khóa tìm kiếm hoặc bỏ chọn thẻ đang lọc.
-              </p>
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="glass-control mt-4 rounded-full px-4.5 py-2 text-sm font-medium text-slate-700"
-              >
-                Xóa bộ lọc
-              </button>
-            </>
-          ) : (
-            <>
-              <h2 className="text-base font-semibold text-slate-900">
-                Chưa có ghi chú nào
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Lưu nhanh ý tưởng, đoạn mã hoặc ghi chép cá nhân tại đây.
-              </p>
-              <button
-                type="button"
-                onClick={openCreateForm}
-                className="glass-btn-primary mt-4 inline-flex items-center gap-2 rounded-full px-4.5 py-2 text-sm font-semibold"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Tạo ghi chú đầu tiên</span>
-              </button>
-            </>
-          )}
+      ) : mode === "board" ? (
+        <div key="mode-board" className={animateMode ? "tab-enter" : undefined}>
+          <NotesBoardView
+            groups={groups}
+            notes={filteredNotes}
+            multiSelect={multiSelect}
+            selectedIds={selectedIds}
+            bulkBusy={bulkBusy}
+            onToggleSelect={handleToggleSelect}
+            onClearSelection={() => {
+              setSelectedIds(new Set());
+              setMultiSelect(false);
+            }}
+            onBulkPin={(pin) => void handleBulkPin(pin)}
+            onBulkMoveGroup={(name) => void handleBulkMoveGroup(name)}
+            onBulkDelete={() => void handleBulkDelete()}
+            onCreateNoteInGroup={openCreateModal}
+            onEditNote={openEditModal}
+            onRenameGroup={(id, oldName, next) => void handleRenameGroup(id, oldName, next)}
+            onChangeGroupColor={(id, color) => void handleChangeGroupColor(id, color)}
+            onDeleteGroup={(id, name) => void handleDeleteGroup(id, name)}
+          />
         </div>
       ) : (
-        <div className="grid gap-3">
-          {displayedNotes.map((note) => {
-            const isToggling = togglingPinId === note.id;
-            const isDeleting = deletingId === note.id;
-            const isConfirmingDelete = confirmDeleteId === note.id;
-
-            return (
-              <article
-                key={note.id}
-                className={`glass-surface rounded-[24px] p-5 transition hover:bg-white/80 ${
-                  note.isPinned
-                    ? "border-rose-300/75 ring-1 ring-rose-200/60"
-                    : ""
-                }`}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {note.isPinned && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-rose-200/70 bg-rose-500/15 px-2.5 py-0.5 text-xs font-medium text-rose-700">
-                          <Pin className="h-3 w-3" />
-                          Đã ghim
-                        </span>
-                      )}
-                      <h3 className="truncate text-base font-semibold text-slate-900">
-                        {note.title}
-                      </h3>
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      Cập nhật: {formatDate(note.updatedAt)}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => void handleTogglePin(note)}
-                      disabled={isToggling || isDeleting}
-                      title={note.isPinned ? "Bỏ ghim" : "Ghim ghi chú"}
-                      aria-label={note.isPinned ? "Bỏ ghim ghi chú" : "Ghim ghi chú"}
-                      className={`glass-control inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
-                        note.isPinned
-                          ? "border-rose-200/80 bg-rose-500/15 text-rose-700 hover:bg-rose-500/20"
-                          : "text-slate-700"
-                      }`}
-                    >
-                      {isToggling ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : note.isPinned ? (
-                        <PinOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Pin className="h-3.5 w-3.5" />
-                      )}
-                      <span className="hidden sm:inline">
-                        {note.isPinned ? "Bỏ ghim" : "Ghim"}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => openEditForm(note)}
-                      disabled={isDeleting}
-                      aria-label={`Sửa ghi chú ${note.title}`}
-                      className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-50"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Sửa</span>
-                    </button>
-
-                    {isConfirmingDelete ? (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(note.id)}
-                          disabled={isDeleting}
-                          className="glass-btn-coral inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-60"
-                        >
-                          {isDeleting && <Loader2 className="h-3 w-3 animate-spin" />}
-                          <span>Xác nhận</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          disabled={isDeleting}
-                          className="glass-control rounded-full px-2.5 py-1.5 text-xs font-medium text-slate-700"
-                        >
-                          Hủy
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(note.id)}
-                        disabled={isDeleting}
-                        aria-label={`Xóa ghi chú ${note.title}`}
-                        className="glass-control inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-rose-600 disabled:opacity-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Xóa</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {note.content && (
-                  <pre className="mt-3 max-h-56 overflow-y-auto rounded-2xl border border-white/60 bg-white/45 p-3.5 font-sans text-sm whitespace-pre-wrap break-words text-slate-700">
-                    {note.content}
-                  </pre>
-                )}
-
-                {note.tags.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {note.tags.map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() =>
-                          setSelectedTag((prev) => (prev === tag ? null : tag))
-                        }
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
-                          selectedTag === tag
-                            ? "glass-btn-primary"
-                            : "glass-control text-slate-700"
-                        }`}
-                      >
-                        #{tag}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </article>
-            );
-          })}
+        <div key="mode-library" className={animateMode ? "tab-enter" : undefined}>
+          <NotesLibraryView
+            groups={groups}
+            notes={filteredNotes}
+            selectedGroupKey={selectedGroupKey}
+            selectedNoteId={selectedNoteId}
+            onSelectGroup={setSelectedGroupKey}
+            onSelectNote={setSelectedNoteId}
+            onOpenAddGroup={() => {
+              setNewGroupName("");
+              setAddGroupError(null);
+              setAddGroupOpen(true);
+            }}
+            onRenameGroup={(id, oldName, next) => void handleRenameGroup(id, oldName, next)}
+            onChangeGroupColor={(id, color) => void handleChangeGroupColor(id, color)}
+            onDeleteGroup={(id, name) => void handleDeleteGroup(id, name)}
+            onReorderGroups={(fromId, toIdx) => void handleReorderGroups(fromId, toIdx)}
+            onCreateNoteInGroup={(name) => void handleInlineCreate(name)}
+            onUpdateNote={handleInlineUpdate}
+            onDeleteNote={handleDeleteNote}
+          />
         </div>
       )}
+
+      {/* Note create/edit modal (board mode) */}
+      <NoteModal
+        open={modalOpen}
+        initialNote={editingNote}
+        defaultGroupName={modalDefaultGroup}
+        groups={groups}
+        saving={modalSaving}
+        error={modalError}
+        onClose={() => setModalOpen(false)}
+        onSave={handleModalSave}
+        onDelete={handleDeleteNote}
+      />
+
+      {/* Add group modal */}
+      {renderAddGroup &&
+        createPortal(
+          <div
+            className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[2px] ${
+              addGroupExiting ? "animate-fade-out pointer-events-none" : "animate-fade-in"
+            }`}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !creatingGroup) setAddGroupOpen(false);
+            }}
+          >
+            <form
+              onSubmit={(e) => void handleCreateGroup(e)}
+              className={`glass-popover w-full max-w-sm space-y-4 rounded-[28px] p-5 ${
+                addGroupExiting ? "animate-drop-out" : "animate-rise-in"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-slate-900">Thêm nhóm ghi chú</h2>
+                <button
+                  type="button"
+                  onClick={() => setAddGroupOpen(false)}
+                  disabled={creatingGroup}
+                  aria-label="Đóng"
+                  className="flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition-all duration-150 hover:scale-110 hover:bg-slate-900/8 hover:text-slate-900"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <input
+                autoFocus
+                type="text"
+                maxLength={40}
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                placeholder="Tên nhóm (vd: Ý tưởng, Học tập...)"
+                className="glass-control w-full rounded-2xl px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-500"
+              />
+
+              <div>
+                <p className="mb-2 text-xs font-medium text-slate-600">Màu chấm tròn</p>
+                <div className="flex flex-wrap gap-2">
+                  {NOTE_GROUP_COLORS.map((c) => {
+                    const active = newGroupColor === c.key;
+                    return (
+                      <button
+                        key={c.key}
+                        type="button"
+                        title={c.label}
+                        aria-label={`Màu ${c.label}`}
+                        onClick={() => setNewGroupColor(c.key)}
+                        className={`h-6 w-6 rounded-full ${c.key} transition-all duration-150 hover:scale-110 hover:shadow-sm ${
+                          active ? "ring-2 ring-slate-900 ring-offset-2" : ""
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              {addGroupError && (
+                <p role="alert" className="text-xs font-medium text-rose-600">
+                  {addGroupError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={creatingGroup}
+                  onClick={() => setAddGroupOpen(false)}
+                  className="glass-control rounded-full px-4 py-1.5 text-xs font-semibold text-slate-700"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingGroup}
+                  className="glass-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold disabled:opacity-60"
+                >
+                  {creatingGroup && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>Tạo nhóm</span>
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
