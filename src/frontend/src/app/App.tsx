@@ -62,6 +62,8 @@ const TABS: TabItem[] = [
   },
 ];
 
+const WEEKDAY_FORMATTER = new Intl.DateTimeFormat("vi-VN", { weekday: "long" });
+
 function formatClockTime(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
@@ -69,7 +71,7 @@ function formatClockTime(date: Date): string {
 
 function formatClockDate(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
-  const weekday = new Intl.DateTimeFormat("vi-VN", { weekday: "long" }).format(date);
+  const weekday = WEEKDAY_FORMATTER.format(date);
   const label = `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}`;
   return `${label}, ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
 }
@@ -83,7 +85,7 @@ function SidebarClock() {
   }, []);
 
   return (
-    <div className="ml-auto flex shrink-0 flex-col items-end text-right leading-tight">
+    <div className="ml-auto flex shrink-0 flex-col items-end text-right leading-tight [contain:layout_paint]">
       <span className="text-xs font-bold tracking-tight text-slate-900 tabular-nums">
         {formatClockTime(now)}
       </span>

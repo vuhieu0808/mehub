@@ -664,9 +664,9 @@ export function PlansTimeGrid({
         )}
       </div>
 
-      {/* Scroll viewport with scrollbar outside the right edge of the glass card */}
+      {/* Scroll viewport with scrollbar outside the right edge of the card (lightweight translucent fill avoids heavy blur repaint while scrolling) */}
       <div className="plans-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-        <div className="glass-surface overflow-hidden rounded-[22px]">
+        <div className="overflow-hidden rounded-[22px] border border-white/65 bg-white/72 shadow-[0_12px_36px_-16px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.75)]">
           <div
             ref={scrollRef}
             className={scope === "week" ? "overflow-x-auto" : ""}
@@ -792,7 +792,7 @@ export function PlansTimeGrid({
                             ? "border border-slate-400/30 border-l-[3px] border-l-slate-400 bg-slate-400/20 text-slate-600 line-through opacity-75"
                             : overdue
                               ? "border border-rose-500/45 border-l-[3px] border-l-rose-500 bg-rose-500/15 text-rose-900"
-                              : `border border-white/60 backdrop-blur-sm ${meta.chipClass} ${meta.borderClass}`
+                              : `border border-white/60 ${meta.chipClass} ${meta.borderClass}`
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-1">
