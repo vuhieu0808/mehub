@@ -359,7 +359,7 @@ export function LinksView() {
             return (
               <article
                 key={link.id}
-                className="glass-surface rounded-[24px] p-5 transition hover:bg-white/80"
+                className="glass-surface min-w-0 overflow-hidden rounded-[24px] p-5 transition hover:bg-white/80"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
@@ -441,7 +441,7 @@ export function LinksView() {
                 </div>
 
                 {trimmedDescription && (
-                  <p className="mt-2.5 text-sm whitespace-pre-wrap break-words text-slate-700">
+                  <p className="mt-2.5 line-clamp-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-700">
                     {trimmedDescription}
                   </p>
                 )}
