@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Check, Plus, X } from "lucide-react";
 import { usePresenceValue } from "../../components/Motion";
 import type { PlanItem } from "../../lib/types";
@@ -27,14 +27,21 @@ interface PlansMonthGridProps {
   plans: PlanItem[];
   onSelectDate: (dateKey: string) => void;
   onEdit: (plan: PlanItem) => void;
+  onMoveToDate: (plan: PlanItem, dateKey: string) => void;
   onQuickAdd: (dateKey: string) => void;
 }
 
 interface OverflowPopoverState {
   date: Date;
+  dateKey: string;
   items: PlanItem[];
   top: number;
   left: number;
+}
+
+interface DragState {
+  plan: PlanItem;
+  sourceKey: string;
 }
 
 function formatDayShortHeading(date: Date): { weekday: string; dateLabel: string } {
@@ -52,6 +59,7 @@ export function PlansMonthGrid({
   plans,
   onSelectDate,
   onEdit,
+  onMoveToDate,
   onQuickAdd,
 }: PlansMonthGridProps) {
   const cells = useMemo(() => buildMonthGrid(year, monthIndex), [year, monthIndex]);
@@ -61,6 +69,8 @@ export function PlansMonthGrid({
   const gridRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const [rowHeight, setRowHeight] = useState<number>(100);
+  const [dragState, setDragState] = useState<DragState | null>(null);
+  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -127,6 +137,7 @@ export function PlansMonthGrid({
   function openOverflow(
     e: React.MouseEvent<HTMLElement>,
     date: Date,
+    dateKey: string,
     items: PlanItem[]
   ) {
     e.stopPropagation();
@@ -139,7 +150,55 @@ export function PlansMonthGrid({
       rect.bottom + 8 + popH <= window.innerHeight
         ? rect.bottom + 8
         : Math.max(12, rect.top - popH - 8);
-    setOverflow({ date, items, top, left });
+    setOverflow({ date, dateKey, items, top, left });
+  }
+
+  function handleChipDragStart(
+    e: DragEvent<HTMLElement>,
+    plan: PlanItem,
+    sourceKey: string,
+    fromOverflow = false
+  ) {
+    e.stopPropagation();
+    e.dataTransfer.setData("text/plain", plan.id);
+    e.dataTransfer.effectAllowed = "move";
+    setDragState({ plan, sourceKey });
+    setDragOverKey(sourceKey);
+    if (fromOverflow) {
+      window.setTimeout(() => setOverflow(null), 0);
+    }
+  }
+
+  function handleChipDragEnd() {
+    setDragState(null);
+    setDragOverKey(null);
+  }
+
+  function handleCellDragOver(e: DragEvent<HTMLDivElement>, cellKey: string) {
+    if (!dragState) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (dragOverKey !== cellKey) {
+      setDragOverKey(cellKey);
+    }
+  }
+
+  function handleCellDragLeave(e: DragEvent<HTMLDivElement>, cellKey: string) {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null) && dragOverKey === cellKey) {
+      setDragOverKey(null);
+    }
+  }
+
+  function handleCellDrop(e: DragEvent<HTMLDivElement>, cellKey: string) {
+    if (!dragState) return;
+    e.preventDefault();
+    const { plan, sourceKey } = dragState;
+    setDragState(null);
+    setDragOverKey(null);
+    if (cellKey !== sourceKey) {
+      onMoveToDate(plan, cellKey);
+      onSelectDate(cellKey);
+    }
   }
 
   return (
@@ -160,6 +219,9 @@ export function PlansMonthGrid({
           {cells.map((cell, idx) => {
             const items = plansByDay.get(cell.key) ?? [];
             const isSelected = cell.key === selectedDateKey;
+            const isDropTarget = Boolean(
+              dragState && dragOverKey === cell.key && dragState.sourceKey !== cell.key
+            );
             const isLastCol = (idx + 1) % 7 === 0;
             const isFirstRow = idx < 7;
             // Reserve padding (12px) + day header (22px) + gap (4px); chip row ~22px.
@@ -177,6 +239,9 @@ export function PlansMonthGrid({
                 role="button"
                 tabIndex={0}
                 onClick={() => onSelectDate(cell.key)}
+                onDragOver={(e) => handleCellDragOver(e, cell.key)}
+                onDragLeave={(e) => handleCellDragLeave(e, cell.key)}
+                onDrop={(e) => handleCellDrop(e, cell.key)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
@@ -187,11 +252,13 @@ export function PlansMonthGrid({
                 className={`group/cell flex min-h-[60px] cursor-pointer flex-col items-stretch overflow-hidden p-1.5 text-left transition-all duration-150 sm:min-h-[82px] lg:min-h-0 ${
                   !isFirstRow ? "border-t border-slate-900/10" : ""
                 } ${!isLastCol ? "border-r border-slate-900/10" : ""} ${
-                  isSelected
-                    ? "bg-white/60 ring-1 ring-inset ring-sky-500/70"
-                    : cell.inCurrentMonth
-                      ? "hover:bg-white/65 hover:shadow-[inset_0_0_0_1px_rgba(15,23,42,0.14)]"
-                      : "bg-slate-900/8 text-slate-500 hover:bg-slate-900/15 hover:shadow-[inset_0_0_0_1px_rgba(15,23,42,0.18)]"
+                  isDropTarget
+                    ? "bg-sky-500/14 ring-2 ring-inset ring-sky-500/80"
+                    : isSelected
+                      ? "bg-white/60 ring-1 ring-inset ring-sky-500/70"
+                      : cell.inCurrentMonth
+                        ? "hover:bg-white/65 hover:shadow-[inset_0_0_0_1px_rgba(15,23,42,0.14)]"
+                        : "bg-slate-900/8 text-slate-500 hover:bg-slate-900/15 hover:shadow-[inset_0_0_0_1px_rgba(15,23,42,0.18)]"
                 }`}
               >
                 <div className="flex shrink-0 items-center justify-between gap-1">
@@ -243,28 +310,36 @@ export function PlansMonthGrid({
                 {/* Desktop: adaptive priority chips + "+N mục khác" popover trigger */}
                 {items.length > 0 && (
                   <div className="mt-1 hidden min-h-0 flex-1 flex-col gap-0.5 overflow-hidden md:flex">
-                    {items.slice(0, visibleDesktopCount).map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onEdit(p);
-                        }}
-                        className={`block w-full shrink-0 truncate rounded-full px-2 py-[3px] text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm ${
-                          p.status === "done"
-                            ? "bg-slate-400/20 text-slate-600 line-through"
-                            : PRIORITY_META[p.priority].chipClass
-                        }`}
-                      >
-                        {p.title}
-                      </button>
-                    ))}
+                    {items.slice(0, visibleDesktopCount).map((p) => {
+                      const isDragging = dragState?.plan.id === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          draggable
+                          onDragStart={(e) => handleChipDragStart(e, p, cell.key)}
+                          onDragEnd={handleChipDragEnd}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEdit(p);
+                          }}
+                          className={`block w-full shrink-0 cursor-grab truncate rounded-full px-2 py-[3px] text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm active:cursor-grabbing ${
+                            isDragging ? "opacity-45" : ""
+                          } ${
+                            p.status === "done"
+                              ? "bg-slate-400/20 text-slate-600 line-through"
+                              : PRIORITY_META[p.priority].chipClass
+                          }`}
+                        >
+                          {p.title}
+                        </button>
+                      );
+                    })}
                     {overflowDesktop > 0 && (
                       <button
                         type="button"
-                        onClick={(e) => openOverflow(e, cell.date, items)}
-                        onMouseEnter={(e) => openOverflow(e, cell.date, items)}
+                        onClick={(e) => openOverflow(e, cell.date, cell.key, items)}
+                        onMouseEnter={(e) => openOverflow(e, cell.date, cell.key, items)}
                         onMouseLeave={scheduleCloseOverflow}
                         className="mt-auto inline-flex w-fit shrink-0 items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none text-slate-700 transition-all duration-150 hover:bg-slate-900/10 hover:text-slate-950"
                       >
@@ -312,15 +387,23 @@ export function PlansMonthGrid({
             <div className="max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
               {renderedOverflow.items.map((p) => {
                 const isDone = p.status === "done";
+                const isDragging = dragState?.plan.id === p.id;
                 return (
                   <button
                     key={p.id}
                     type="button"
+                    draggable
+                    onDragStart={(e) =>
+                      handleChipDragStart(e, p, renderedOverflow.dateKey, true)
+                    }
+                    onDragEnd={handleChipDragEnd}
                     onClick={() => {
                       setOverflow(null);
                       onEdit(p);
                     }}
-                    className={`flex w-full items-center gap-2 rounded-full px-3 py-1.5 text-left text-xs font-medium transition-all duration-150 hover:translate-x-0.5 hover:shadow-sm ${
+                    className={`flex w-full cursor-grab items-center gap-2 rounded-full px-3 py-1.5 text-left text-xs font-medium transition-all duration-150 hover:translate-x-0.5 hover:shadow-sm active:cursor-grabbing ${
+                      isDragging ? "opacity-45" : ""
+                    } ${
                       isDone
                         ? "bg-slate-400/20 text-slate-600 line-through"
                         : PRIORITY_META[p.priority].chipClass

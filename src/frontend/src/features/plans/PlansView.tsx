@@ -395,10 +395,13 @@ export function PlansView() {
   }
 
   async function handleMoveToDate(plan: PlanItem, dateKey: string | null) {
+    const prevPlan = plan;
     let body: Record<string, unknown>;
+    let optimisticPlan: PlanItem;
     if (dateKey === null) {
       // Move task back to backlog (unscheduled)
       body = { dueAt: null, allDay: true };
+      optimisticPlan = { ...plan, dueAt: null, allDay: true };
     } else {
       const target = fromLocalDateKey(dateKey);
       const sourceIso = plan.kind === "task" ? plan.dueAt : plan.startAt;
@@ -415,11 +418,16 @@ export function PlansView() {
           nextEndAt = new Date(target.getTime() + durationMs).toISOString();
         }
         body = { startAt: target.toISOString(), endAt: nextEndAt };
+        optimisticPlan = { ...plan, startAt: target.toISOString(), endAt: nextEndAt };
       } else {
         body = { dueAt: target.toISOString() };
+        optimisticPlan = { ...plan, dueAt: target.toISOString() };
       }
     }
 
+    setAllPlans((prev) =>
+      prev.map((p) => (p.id === plan.id ? optimisticPlan : p)).sort(comparePlans)
+    );
     try {
       const res = await apiFetch<{ plan: PlanItem }>(`/api/plans/${plan.id}`, {
         method: "PATCH",
@@ -429,6 +437,9 @@ export function PlansView() {
         prev.map((p) => (p.id === res.plan.id ? res.plan : p)).sort(comparePlans)
       );
     } catch (err) {
+      setAllPlans((prev) =>
+        prev.map((p) => (p.id === prevPlan.id ? prevPlan : p)).sort(comparePlans)
+      );
       setError(mapPlanError(err, "Không thể di chuyển kế hoạch."));
     }
   }
@@ -763,6 +774,7 @@ export function PlansView() {
                 plans={filteredPlans}
                 onSelectDate={setSelectedDateKey}
                 onEdit={openEditModal}
+                onMoveToDate={(p, key) => void handleMoveToDate(p, key)}
                 onQuickAdd={(dateKey) => openCreateModal(dateKey)}
               />
             </div>
