@@ -12,39 +12,40 @@ import {
 } from "./dateUtils";
 import { PlanModal, type PlanFormPayload } from "./PlanModal";
 import { PlansMonthGrid } from "./PlansMonthGrid";
-import { PlansSidebar, type PlanGroup, type SidebarTab } from "./PlansSidebar";
+import { GROUP_COLORS, PlansSidebar, type PlanGroup, type SidebarTab } from "./PlansSidebar";
 import { PlansTimeline } from "./PlansTimeline";
 
 type ViewMode = "timeline" | "month";
 
-const GROUPS_STORAGE_KEY = "mehub_plan_groups_v2";
-const DEFAULT_GROUPS: PlanGroup[] = [
-  { id: "default-todo", name: "Cần làm", color: "bg-sky-700" },
-];
+const LEGACY_GROUPS_STORAGE_KEY = "mehub_plan_groups_v2";
+const ALLOWED_COLOR_KEYS = new Set<string>(GROUP_COLORS.map((c) => c.key));
+const DEFAULT_GROUP_SEED = { name: "Cần làm", color: "bg-sky-700" };
 
-function loadSavedGroups(): PlanGroup[] {
+function readLegacyLocalGroups(): Array<{ name: string; color: string }> {
   try {
-    const raw = localStorage.getItem(GROUPS_STORAGE_KEY);
-    if (!raw) return DEFAULT_GROUPS;
+    const raw = localStorage.getItem(LEGACY_GROUPS_STORAGE_KEY);
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return DEFAULT_GROUPS;
-    return parsed.filter(
-      (g): g is PlanGroup =>
-        Boolean(g) &&
-        typeof g.id === "string" &&
-        typeof g.name === "string" &&
-        typeof g.color === "string"
-    );
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (g): g is { name: string; color: string } =>
+          Boolean(g) && typeof g.name === "string" && g.name.trim().length > 0
+      )
+      .map((g) => ({
+        name: g.name.trim().slice(0, 40),
+        color: ALLOWED_COLOR_KEYS.has(g.color) ? g.color : "bg-slate-400",
+      }));
   } catch {
-    return DEFAULT_GROUPS;
+    return [];
   }
 }
 
-function saveGroups(groups: PlanGroup[]) {
+function clearLegacyLocalGroups() {
   try {
-    localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(groups));
+    localStorage.removeItem(LEGACY_GROUPS_STORAGE_KEY);
   } catch {
-    // ignore storage quota errors
+    // ignore storage errors
   }
 }
 
@@ -83,7 +84,7 @@ export function PlansView() {
     setMode(next);
   }
 
-  const [savedGroups, setSavedGroups] = useState<PlanGroup[]>(loadSavedGroups);
+  const [savedGroups, setSavedGroups] = useState<PlanGroup[]>([]);
   const [modalDefaultGroup, setModalDefaultGroup] = useState<string | null>(null);
 
   const [year, setYear] = useState(now.getFullYear());
@@ -132,12 +133,31 @@ export function PlansView() {
     setError(null);
 
     try {
-      const data = await apiFetch<{ plans: PlanItem[] }>(
-        "/api/plans?includeOverdue=true&includeUnscheduled=true",
-        { signal: controller.signal }
-      );
+      const [plansData, groupsData] = await Promise.all([
+        apiFetch<{ plans: PlanItem[] }>(
+          "/api/plans?includeOverdue=true&includeUnscheduled=true",
+          { signal: controller.signal }
+        ),
+        apiFetch<{ groups: PlanGroup[] }>("/api/plan-groups", { signal: controller.signal }),
+      ]);
       if (controller.signal.aborted) return;
-      setAllPlans(data.plans);
+
+      let resolvedGroups = groupsData.groups;
+      if (resolvedGroups.length === 0) {
+        const legacy = readLegacyLocalGroups();
+        const seed = legacy.length > 0 ? legacy : [DEFAULT_GROUP_SEED];
+        const migrated = await apiFetch<{ groups: PlanGroup[] }>("/api/plan-groups/batch", {
+          method: "POST",
+          body: JSON.stringify({ groups: seed }),
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        resolvedGroups = migrated.groups;
+      }
+      clearLegacyLocalGroups();
+
+      setAllPlans(plansData.plans);
+      setSavedGroups(resolvedGroups);
       setHasLoaded(true);
     } catch (err) {
       if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
@@ -163,62 +183,114 @@ export function PlansView() {
     return Array.from(set);
   }, [allPlans, savedGroups]);
 
-  function updateGroups(next: PlanGroup[]) {
-    setSavedGroups(next);
-    saveGroups(next);
-  }
-
-  function handleCreateGroup(name: string) {
-    if (savedGroups.some((g) => g.name === name)) return;
-    const newGroup: PlanGroup = {
-      id: `grp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name,
-      color: "bg-slate-400",
-    };
-    updateGroups([...savedGroups, newGroup]);
-  }
-
-  function handleRenameGroup(groupId: string, oldName: string, newName: string) {
-    const next = savedGroups.map((g) => (g.id === groupId ? { ...g, name: newName } : g));
-    updateGroups(next);
-    if (tagFilter === oldName) setTagFilter(newName);
-
-    // Sync plans carrying the old group name as first tag
-    const affected = allPlans.filter((p) => p.tags[0] === oldName);
-    if (affected.length > 0) {
-      setAllPlans((prev) =>
-        prev.map((p) =>
-          p.tags[0] === oldName ? { ...p, tags: [newName, ...p.tags.slice(1)] } : p
-        )
-      );
-      for (const plan of affected) {
-        const nextTags = [newName, ...plan.tags.slice(1)];
-        void apiFetch(`/api/plans/${plan.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ tags: nextTags }),
-        });
-      }
+  async function handleCreateGroup(name: string) {
+    const trimmed = name.trim();
+    if (!trimmed || savedGroups.some((g) => g.name === trimmed)) return;
+    setError(null);
+    try {
+      const res = await apiFetch<{ group: PlanGroup }>("/api/plan-groups", {
+        method: "POST",
+        body: JSON.stringify({ name: trimmed, color: "bg-slate-400" }),
+      });
+      setSavedGroups((prev) => [...prev, res.group]);
+    } catch (err) {
+      setError(mapPlanError(err, "Không thể tạo nhóm mới."));
     }
   }
 
-  function handleDeleteGroup(groupId: string, name: string) {
-    updateGroups(savedGroups.filter((g) => g.id !== groupId));
+  async function handleRenameGroup(groupId: string, oldName: string, newName: string) {
+    const trimmed = newName.trim();
+    if (!trimmed || trimmed === oldName) return;
+    if (savedGroups.some((g) => g.name === trimmed && g.id !== groupId)) {
+      setError("Tên nhóm đã tồn tại.");
+      return;
+    }
+
+    const prevGroups = savedGroups;
+    const prevPlans = allPlans;
+    setError(null);
+    setSavedGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, name: trimmed } : g)));
+    setAllPlans((prev) =>
+      prev.map((p) =>
+        p.tags[0] === oldName ? { ...p, tags: [trimmed, ...p.tags.slice(1)] } : p
+      )
+    );
+    if (tagFilter === oldName) setTagFilter(trimmed);
+
+    try {
+      const res = await apiFetch<{ group: PlanGroup }>(`/api/plan-groups/${groupId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: trimmed }),
+      });
+      setSavedGroups((prev) => prev.map((g) => (g.id === groupId ? res.group : g)));
+    } catch (err) {
+      setSavedGroups(prevGroups);
+      setAllPlans(prevPlans);
+      if (tagFilter === oldName) setTagFilter(oldName);
+      setError(mapPlanError(err, "Không thể đổi tên nhóm."));
+    }
+  }
+
+  async function handleDeleteGroup(groupId: string, name: string) {
+    const prevGroups = savedGroups;
+    const prevPlans = allPlans;
+    setError(null);
+    setSavedGroups((prev) => prev.filter((g) => g.id !== groupId));
+    setAllPlans((prev) =>
+      prev.map((p) =>
+        p.tags.includes(name) ? { ...p, tags: p.tags.filter((t) => t !== name) } : p
+      )
+    );
     if (tagFilter === name) setTagFilter(null);
+
+    try {
+      await apiFetch<void>(`/api/plan-groups/${groupId}`, { method: "DELETE" });
+    } catch (err) {
+      setSavedGroups(prevGroups);
+      setAllPlans(prevPlans);
+      setError(mapPlanError(err, "Không thể xóa nhóm."));
+    }
   }
 
-  function handleChangeGroupColor(groupId: string, color: string) {
-    updateGroups(savedGroups.map((g) => (g.id === groupId ? { ...g, color } : g)));
+  async function handleChangeGroupColor(groupId: string, color: string) {
+    const prevGroups = savedGroups;
+    setError(null);
+    setSavedGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, color } : g)));
+    try {
+      const res = await apiFetch<{ group: PlanGroup }>(`/api/plan-groups/${groupId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ color }),
+      });
+      setSavedGroups((prev) => prev.map((g) => (g.id === groupId ? res.group : g)));
+    } catch (err) {
+      setSavedGroups(prevGroups);
+      setError(mapPlanError(err, "Không thể đổi màu nhóm."));
+    }
   }
 
-  function handleReorderGroups(fromId: string, toIndex: number) {
+  async function handleReorderGroups(fromId: string, toIndex: number) {
     const fromIdx = savedGroups.findIndex((g) => g.id === fromId);
     if (fromIdx === -1) return;
     const clamped = Math.max(0, Math.min(toIndex, savedGroups.length - 1));
     if (fromIdx === clamped) return;
+
+    const prevGroups = savedGroups;
     const next = [...savedGroups];
     const [moved] = next.splice(fromIdx, 1);
     next.splice(clamped, 0, moved);
-    updateGroups(next);
+    setError(null);
+    setSavedGroups(next);
+
+    try {
+      const res = await apiFetch<{ groups: PlanGroup[] }>("/api/plan-groups/reorder", {
+        method: "PATCH",
+        body: JSON.stringify({ ids: next.map((g) => g.id) }),
+      });
+      setSavedGroups(res.groups);
+    } catch (err) {
+      setSavedGroups(prevGroups);
+      setError(mapPlanError(err, "Không thể lưu thứ tự nhóm."));
+    }
   }
 
   const filteredPlans = useMemo(() => {

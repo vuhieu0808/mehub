@@ -54,3 +54,12 @@ export interface PlanItem {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface PlanGroup {
+  id: string;
+  name: string;
+  color: string;
+  position?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}

@@ -13,7 +13,8 @@ import {
   X,
 } from "lucide-react";
 import { usePresenceValue } from "../../components/Motion";
-import type { PlanItem } from "../../lib/types";
+import type { PlanGroup, PlanItem } from "../../lib/types";
+export type { PlanGroup };
 import {
   addDays,
   comparePlans,
@@ -25,12 +26,6 @@ import {
 import { GlassDatePicker } from "./GlassPickers";
 
 export type SidebarTab = "backlog" | "reminder";
-
-export interface PlanGroup {
-  id: string;
-  name: string;
-  color: string;
-}
 
 export const GROUP_COLORS = [
   { key: "bg-sky-700", label: "Xanh dương" },
@@ -172,7 +167,7 @@ export function PlansSidebar({
       .sort(comparePlans);
 
     const defaultGroup =
-      groups.find((g) => g.id === "default-todo" || g.name === "Cần làm") ?? groups[0];
+      groups.find((g) => g.name === "Cần làm") ?? groups[0];
 
     return groups.map((g) => ({
       ...g,

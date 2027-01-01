@@ -47,7 +47,21 @@ CREATE TABLE IF NOT EXISTS plans (
 CREATE INDEX IF NOT EXISTS idx_plans_user_id ON plans(user_id);
 CREATE INDEX IF NOT EXISTS idx_plans_user_start ON plans(user_id, start_at);
 CREATE INDEX IF NOT EXISTS idx_plans_user_due ON plans(user_id, due_at);
+
+CREATE TABLE IF NOT EXISTS plan_groups (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT 'bg-slate-400',
+  position INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_plan_groups_user_pos ON plan_groups(user_id, position);
 ```
+
+Bảng `plan_groups` lưu danh sách nhóm **Kho công việc** (tên, màu chấm, thứ tự) theo từng `user_id` để đồng bộ giữa các trình duyệt/thiết bị. Quan hệ với `plans` tiếp tục dựa trên `plans.tags[1]` (1-indexed trong PostgreSQL).
 
 ### Quy ước trường thời gian
 
@@ -138,7 +152,29 @@ export interface PlanItem {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface PlanGroup {
+  id: string;
+  name: string;
+  color: string;
+  position?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
 ```
+
+### 4.1. Nhóm Kho công việc (`src/backend/src/modules/plans/group-routes.ts`)
+
+Toàn bộ route yêu cầu `requireAuth`, luôn cô lập theo `user_id`, validate `name` (trim `1..40` ký tự) và `color` theo whitelist bảng màu chuẩn (`GROUP_COLORS`).
+
+- `GET /api/plan-groups` → `{ groups: PlanGroup[] }`, sắp xếp theo `position ASC, created_at ASC`.
+- `POST /api/plan-groups` → tạo nhóm mới ở cuối danh sách (`position = MAX + 1`), trả `201 { group }`. Trùng tên trong cùng user trả `409 DUPLICATE_NAME`.
+- `POST /api/plan-groups/batch` → phục vụ **khởi tạo/migrate 1 lần** (khử trùng tên, giữ nguyên thứ tự, `ON CONFLICT (user_id, name) DO NOTHING`), trả `{ groups }`.
+- `PATCH /api/plan-groups/reorder` → nhận `{ ids: string[] }`, cập nhật `position` theo thứ tự mảng trong một câu lệnh SQL nguyên tử, trả `{ groups }`.
+- `PATCH /api/plan-groups/:id` → cập nhật `name` và/hoặc `color`. Khi đổi `name`, dùng CTE SQL nguyên tử để đồng thời cập nhật `plans.tags[1]` từ tên cũ sang tên mới cho các plan của user đó. Trả `200 { group }`, `404` nếu không tìm thấy hoặc `409` nếu trùng tên.
+- `DELETE /api/plan-groups/:id` → dùng CTE SQL nguyên tử xóa nhóm và gọi `array_remove(tags, old_name)` trên mọi `plans` của user đó để task tự rơi về nhóm mặc định (`Cần làm`), không bị mồ côi. Trả `204`.
+
+> **Migrate 1 lần từ `localStorage`:** Khi `GET /api/plan-groups` trả về rỗng, `PlansView` đọc key cũ `mehub_plan_groups_v2` (nếu có) để gọi `POST /api/plan-groups/batch`; nếu không có thì tự seed nhóm mặc định `{ name: "Cần làm", color: "bg-sky-700" }`. Sau khi đồng bộ xong, key `mehub_plan_groups_v2` được xóa khỏi trình duyệt.
 
 ## 5. Thiết kế giao diện Frontend (`src/frontend/src/features/plans/`)
 
@@ -180,12 +216,13 @@ Tuân thủ toàn bộ token **Liquid Glass UI** hiện có (`glass-surface`, `g
 
 ## 7. Kế hoạch kiểm thử
 
-- **Backend (`src/backend/src/modules/plans/plans.test.ts`):**
+- **Backend (`src/backend/src/modules/plans/plans.test.ts` & `group-routes.test.ts`):**
   - Tạo, đọc, cập nhật từng phần (toggle `status`), xoá `task` và `event`.
   - Validate lỗi `400` khi `event` thiếu `startAt` hoặc `endAt < startAt`.
   - Lọc `from/to` khớp cả `event` kéo dài nhiều ngày (overlap) lẫn `task` theo `dueAt`, cùng `includeOverdue` và `includeUnscheduled`.
   - Kiểm tra thứ tự ưu tiên: chưa xong trước xong → `P1` trước `P4` → mốc thời gian gần nhất.
   - Đảm bảo cô lập dữ liệu giữa 2 user (không đọc/sửa/xoá được kế hoạch của người khác).
+  - `plan-groups`: kiểm tra auth, tạo mới, chặn trùng tên `409`, chặn màu ngoài whitelist `400`, batch migrate khử trùng tên, reorder, đổi tên đồng bộ `plans.tags[1]`, xóa nhóm gỡ tag trên `plans.tags`, và cô lập dữ liệu giữa 2 user.
 - **Frontend:**
   - Chạy `npm run build` (`tsc && vite build`) để đảm bảo sạch lỗi TypeScript và bundle.
   - Kiểm tra thủ công cả hai chế độ `Dòng thời gian` và `Lịch tháng` ở viewport desktop và mobile (`360px`–`390px`).
