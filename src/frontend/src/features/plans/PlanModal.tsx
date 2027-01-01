@@ -158,6 +158,32 @@ export function PlanModal({
   const { shouldRender, isExiting } = useAnimatedPresence(open, 180);
   if (!shouldRender) return null;
 
+  const TIME_RANGE_ERROR = "Giờ kết thúc phải sau hoặc bằng giờ bắt đầu.";
+
+  function isSameDay(startKey: string, endKey: string): boolean {
+    return !endKey || endKey === startKey;
+  }
+
+  function validateTimeRange(
+    nextStart: string,
+    nextEnd: string,
+    startKey = dateKey,
+    endKey = endDateKey
+  ) {
+    if (
+      kind === "event" &&
+      isSameDay(startKey, endKey) &&
+      nextStart &&
+      nextEnd &&
+      nextEnd < nextStart
+    ) {
+      setLocalError(TIME_RANGE_ERROR);
+      return false;
+    }
+    setLocalError((prev) => (prev === TIME_RANGE_ERROR ? null : prev));
+    return true;
+  }
+
   function pickDateChoice(choice: DateChoice) {
     if (choice === "other") {
       setShowEndDatePicker(false);
@@ -449,6 +475,7 @@ export function PlanModal({
                           onClick={() => {
                             setEndDateKey("");
                             setShowEndDatePicker(false);
+                            validateTimeRange(timeStr, endTimeStr, dateKey, "");
                           }}
                           aria-label="Bỏ ngày kết thúc"
                           className="flex h-6 w-6 items-center justify-center rounded-full text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-700"
@@ -461,8 +488,10 @@ export function PlanModal({
                         type="button"
                         onClick={() => {
                           setShowStartDatePicker(false);
-                          setEndDateKey(toLocalDateKey(addDays(fromLocalDateKey(dateKey), 1)));
+                          const nextEnd = toLocalDateKey(addDays(fromLocalDateKey(dateKey), 1));
+                          setEndDateKey(nextEnd);
                           setShowEndDatePicker(true);
+                          validateTimeRange(timeStr, endTimeStr, dateKey, nextEnd);
                         }}
                         className="glass-control inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition-all duration-150 hover:-translate-y-px hover:shadow-sm"
                       >
@@ -479,9 +508,9 @@ export function PlanModal({
                           setLocalError("Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.");
                           return;
                         }
-                        setLocalError(null);
                         setEndDateKey(nextKey);
                         setShowEndDatePicker(false);
+                        validateTimeRange(timeStr, endTimeStr, dateKey, nextKey);
                       }}
                     />
                   </AnimatedPanel>
@@ -499,7 +528,10 @@ export function PlanModal({
                 value={timeStr}
                 disabled={dateChoice === "none"}
                 placeholder="Chọn giờ"
-                onChange={setTimeStr}
+                onChange={(nextTime) => {
+                  setTimeStr(nextTime);
+                  validateTimeRange(nextTime, endTimeStr);
+                }}
               />
               {kind === "event" && dateChoice !== "none" && (
                 <div className="mt-2">
@@ -510,10 +542,12 @@ export function PlanModal({
                     value={endTimeStr}
                     placeholder="Chọn giờ"
                     onChange={(nextTime) => {
+                      const effectiveStart = nextTime && !timeStr ? "09:00" : timeStr;
                       setEndTimeStr(nextTime);
                       if (nextTime && !timeStr) {
                         setTimeStr("09:00");
                       }
+                      validateTimeRange(effectiveStart, nextTime);
                     }}
                   />
                 </div>
