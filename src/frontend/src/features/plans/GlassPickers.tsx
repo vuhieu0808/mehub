@@ -179,7 +179,7 @@ export function GlassDatePicker({ value, onChange }: GlassDatePickerProps) {
 }
 
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
-const MINUTES = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"];
+const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
 
 interface GlassTimePickerProps {
   value: string;
