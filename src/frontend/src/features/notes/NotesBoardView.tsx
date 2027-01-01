@@ -167,8 +167,8 @@ export function NotesBoardView({
   }
 
   return (
-    <div className="relative">
-      <div className="plans-scroll flex items-start gap-3.5 overflow-x-auto pt-1 pb-5 pr-1">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="plans-scroll flex min-h-0 flex-1 items-stretch gap-3.5 overflow-x-auto overflow-y-hidden pt-1 pb-2 pr-1">
         {columns.map((col, idx) => {
           const isEditing = col.group ? editingGroupId === col.group.id : false;
           const isDropTarget = col.group ? dragOverGroupId === col.group.id && draggingGroupId !== col.group.id : false;
@@ -206,12 +206,12 @@ export function NotesBoardView({
               setDraggingGroupId(null);
               setDragOverGroupId(null);
             }}
-            className={`flex w-[264px] shrink-0 flex-col gap-2.5 rounded-[24px] transition-all duration-150 ${
+            className={`group/col flex h-full min-h-0 w-[264px] shrink-0 flex-col gap-2.5 rounded-[24px] transition-all duration-150 ${
               isDropTarget ? "ring-2 ring-dashed ring-sky-500/60" : ""
             } ${draggingGroupId && col.group?.id === draggingGroupId ? "opacity-55" : ""}`}
           >
-            {/* Group column header pill */}
-            <div className="glass-surface flex items-center gap-2 rounded-full px-3 py-2">
+            {/* Pinned group column header pill */}
+            <div className="glass-surface flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2">
               {col.group ? (
                 <button
                   type="button"
@@ -278,6 +278,16 @@ export function NotesBoardView({
                     {col.items.length}
                   </span>
 
+                  <button
+                    type="button"
+                    onClick={() => onCreateNoteInGroup(col.group ? col.group.name : null)}
+                    title={`Thêm ghi chú vào ${col.name}`}
+                    aria-label={`Thêm ghi chú vào ${col.name}`}
+                    className="inline-flex h-6 w-6 shrink-0 translate-y-0.5 items-center justify-center rounded-full text-slate-600 opacity-0 transition-all duration-150 hover:scale-110 hover:bg-white/75 hover:text-slate-900 group-hover/col:translate-y-0 group-hover/col:opacity-100 focus:opacity-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+
                   {col.group && (
                     <span
                       title="Kéo để sắp xếp nhóm"
@@ -291,8 +301,8 @@ export function NotesBoardView({
               )}
             </div>
 
-            {/* Cards */}
-            <div className="flex flex-col gap-2.5">
+            {/* Vertically scrollable cards list */}
+            <div className="plans-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pt-0.5 pr-1 pb-2">
               {col.items.map((note) => {
                 const selected = selectedIds.has(note.id);
                 return (
@@ -337,17 +347,17 @@ export function NotesBoardView({
                         </div>
 
                         {note.content && (
-                          <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-slate-600">
+                          <p className="mt-1 line-clamp-3 break-words text-xs leading-relaxed text-slate-700">
                             {note.content}
                           </p>
                         )}
 
                         <div className="mt-2 flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-slate-400">
+                          <span className="text-[11px] font-medium text-slate-600">
                             {formatNoteDate(note.updatedAt)}
                           </span>
                           {note.tags.length > 1 && (
-                            <span className="truncate text-[11px] font-medium text-slate-500">
+                            <span className="truncate text-[11px] font-medium text-slate-600">
                               #{note.tags[1]}
                             </span>
                           )}

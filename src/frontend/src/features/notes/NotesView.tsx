@@ -426,8 +426,9 @@ export function NotesView() {
   }
 
   return (
-    <div className="space-y-4">
-      <NotesHeader
+    <div className="flex flex-col gap-4 lg:h-[calc(100dvh-4rem)] lg:overflow-hidden">
+      <div className="shrink-0">
+        <NotesHeader
         mode={mode}
         multiSelect={multiSelect}
         searchQuery={searchQuery}
@@ -444,6 +445,7 @@ export function NotesView() {
         }}
         onOpenAddNote={() => openCreateModal(groups[0]?.name ?? null)}
       />
+      </div>
 
       {actionError && (
         <div
@@ -479,7 +481,10 @@ export function NotesView() {
           </button>
         </div>
       ) : mode === "board" ? (
-        <div key="mode-board" className={animateMode ? "tab-enter" : undefined}>
+        <div
+          key="mode-board"
+          className={`${animateMode ? "tab-enter " : ""}flex min-h-0 flex-1 flex-col`}
+        >
           <NotesBoardView
             groups={groups}
             notes={filteredNotes}
@@ -503,7 +508,10 @@ export function NotesView() {
           />
         </div>
       ) : (
-        <div key="mode-library" className={animateMode ? "tab-enter" : undefined}>
+        <div
+          key="mode-library"
+          className={`${animateMode ? "tab-enter " : ""}flex min-h-0 flex-1 flex-col`}
+        >
           <NotesLibraryView
             groups={groups}
             notes={filteredNotes}

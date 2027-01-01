@@ -99,7 +99,7 @@ export function NotesLibraryView({
     selectedGroupKey === UNGROUPED_KEY ? "Chưa phân nhóm" : selectedGroupKey;
 
   return (
-    <div className="flex flex-col gap-4 lg:h-[calc(100dvh-8.5rem)] lg:flex-row lg:items-stretch lg:overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row lg:items-stretch lg:overflow-hidden">
       {/* Left pane: Note groups */}
       <aside
         className={`glass-surface flex w-full shrink-0 flex-col rounded-[28px] p-4 lg:w-[232px] lg:min-h-0 ${
@@ -334,11 +334,11 @@ export function NotesLibraryView({
                     </span>
                   </div>
                   {note.content && (
-                    <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-600">
+                    <p className="mt-1 line-clamp-2 break-words text-[11px] leading-relaxed text-slate-700">
                       {note.content}
                     </p>
                   )}
-                  <p className="mt-1.5 text-[10px] text-slate-400">
+                  <p className="mt-1.5 text-[10px] font-medium text-slate-600">
                     {formatNoteDate(note.updatedAt)}
                   </p>
                 </button>
