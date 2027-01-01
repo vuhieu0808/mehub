@@ -92,8 +92,8 @@ export function PlanCard({
     <>
       <article
         onClick={() => onEdit(plan)}
-        className={`group flex cursor-pointer items-start gap-3 rounded-2xl border border-white/75 bg-white/70 px-3.5 py-3 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] transition-all duration-150 hover:-translate-y-0.5 hover:border-slate-900/15 hover:bg-white/95 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] ${meta.borderClass} ${
-          isDone ? "opacity-55 hover:opacity-80" : ""
+        className={`group flex cursor-pointer items-start gap-3 rounded-2xl border border-white/75 bg-white/70 px-3.5 py-3 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] ${meta.borderClass} ${
+          isDone ? "opacity-55" : ""
         }`}
       >
         {plan.kind === "task" ? (
@@ -107,7 +107,7 @@ export function PlanCard({
             className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-150 hover:scale-110 hover:shadow-sm ${
               isDone
                 ? "border-emerald-700 bg-emerald-700 text-white"
-                : `${meta.ringClass} bg-white/55 hover:bg-white`
+                : `${meta.ringClass} bg-white/55`
             }`}
           >
             {isDone && <Check className="h-3 w-3 stroke-[3]" />}
@@ -181,7 +181,7 @@ export function PlanCard({
                   onToggleStar(plan);
                 }}
                 aria-label={isStarred ? `Bỏ quan trọng: ${plan.title}` : `Đánh dấu quan trọng: ${plan.title}`}
-                className="flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition-all duration-150 hover:scale-110 hover:bg-amber-500/15 hover:text-amber-500 hover:shadow-sm"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition-all duration-150 hover:scale-110 hover:shadow-sm"
               >
                 <Star
                   className={`h-4 w-4 ${isStarred ? "fill-amber-400 text-amber-500" : ""}`}
@@ -192,7 +192,7 @@ export function PlanCard({
               type="button"
               onClick={openMenu}
               aria-label={`Tùy chọn cho ${plan.title}`}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-slate-600 transition-all duration-150 hover:scale-110 hover:bg-slate-900/10 hover:text-slate-950 hover:shadow-sm"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-slate-600 transition-all duration-150 hover:scale-110 hover:shadow-sm"
             >
               <ArrowRight className="h-4 w-4" />
             </button>

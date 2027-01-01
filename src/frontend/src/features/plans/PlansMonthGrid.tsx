@@ -213,7 +213,7 @@ export function PlansMonthGrid({
                       onQuickAdd(cell.key);
                     }}
                     aria-label={`Thêm kế hoạch ngày ${cell.date.getDate()}/${cell.date.getMonth() + 1}`}
-                    className="flex h-5 w-5 shrink-0 translate-y-0.5 items-center justify-center rounded-full border border-slate-900/15 bg-white/75 text-slate-700 opacity-70 transition-all duration-150 hover:scale-110 hover:border-slate-900/25 hover:bg-white hover:text-slate-950 hover:shadow-sm md:opacity-0 md:group-hover/cell:translate-y-0 md:group-hover/cell:opacity-100 md:group-focus-within/cell:opacity-100"
+                    className="flex h-5 w-5 shrink-0 translate-y-0.5 items-center justify-center rounded-full border border-slate-900/15 bg-white/75 text-slate-700 opacity-70 transition-all duration-150 hover:scale-110 hover:shadow-sm md:opacity-0 md:group-hover/cell:translate-y-0 md:group-hover/cell:opacity-100 md:group-focus-within/cell:opacity-100"
                   >
                     <Plus className="h-3 w-3" />
                   </button>
@@ -251,7 +251,7 @@ export function PlansMonthGrid({
                           e.stopPropagation();
                           onEdit(p);
                         }}
-                        className={`block w-full shrink-0 truncate rounded-full px-2 py-[3px] text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm hover:ring-1 hover:ring-slate-900/15 hover:brightness-95 ${
+                        className={`block w-full shrink-0 truncate rounded-full px-2 py-[3px] text-left text-[11px] font-medium leading-none transition-all duration-150 hover:-translate-y-px hover:shadow-sm ${
                           p.status === "done"
                             ? "bg-slate-400/20 text-slate-600 line-through"
                             : PRIORITY_META[p.priority].chipClass
@@ -320,7 +320,7 @@ export function PlansMonthGrid({
                       setOverflow(null);
                       onEdit(p);
                     }}
-                    className={`flex w-full items-center gap-2 rounded-full px-3 py-1.5 text-left text-xs font-medium transition-all duration-150 hover:translate-x-0.5 hover:shadow-sm hover:ring-1 hover:ring-slate-900/10 hover:brightness-95 ${
+                    className={`flex w-full items-center gap-2 rounded-full px-3 py-1.5 text-left text-xs font-medium transition-all duration-150 hover:translate-x-0.5 hover:shadow-sm ${
                       isDone
                         ? "bg-slate-400/20 text-slate-600 line-through"
                         : PRIORITY_META[p.priority].chipClass
