@@ -2,12 +2,33 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Env } from "../../config/env.js";
 import type { DbClient } from "../../db/pool.js";
-import { DriveAuthError, DriveQuotaError, type DriveClient } from "../drive/types.js";
+import type { DriveClient } from "../drive/types.js";
+import {
+  handleDriveError,
+  idParamSchema,
+  mapFile,
+  mapFolder,
+  normalizeDescription,
+  normalizeTags,
+  tagsSchema,
+  type FileRow,
+  type FolderRow,
+} from "./shared.js";
 
 const initUploadSchema = z.object({
   name: z.string().min(1).max(255),
   mimeType: z.string().min(1).max(150).default("application/octet-stream"),
   sizeBytes: z.number().int().positive(),
+  folderId: z.string().uuid().nullable().optional(),
+  description: z.string().nullable().optional(),
+  tags: tagsSchema,
+});
+
+const patchFileSchema = z.object({
+  name: z.string().min(1).max(255).optional(),
+  description: z.string().nullable().optional(),
+  tags: tagsSchema,
+  folderId: z.string().uuid().nullable().optional(),
 });
 
 const completeSchema = z.object({
@@ -18,45 +39,62 @@ const completeSchema = z.object({
     .regex(/^[A-Za-z0-9_-]+$/),
 });
 
-const idParamSchema = z.object({
-  id: z.string().uuid(),
-});
+const fileTypeSchema = z.enum([
+  "all",
+  "folder",
+  "image",
+  "video",
+  "audio",
+  "document",
+  "archive",
+  "other",
+]);
 
 const listFilesQuerySchema = z.object({
+  folderId: z.string().uuid().optional(),
   q: z.string().optional(),
+  type: fileTypeSchema.optional(),
+  tag: z.string().optional(),
 });
 
-interface FileRow {
-  id: string;
-  name: string;
-  mime_type: string;
-  size_bytes: string | number;
-  status: string;
-  created_at: string;
-  updated_at: string;
+const IMAGE_MIME_SQL = "fi.mime_type ILIKE 'image/%'";
+const VIDEO_MIME_SQL = "fi.mime_type ILIKE 'video/%'";
+const AUDIO_MIME_SQL = "fi.mime_type ILIKE 'audio/%'";
+const ARCHIVE_MIME_SQL =
+  "(fi.mime_type ILIKE '%zip%' OR fi.mime_type ILIKE '%rar%' OR fi.mime_type ILIKE '%tar%' OR fi.mime_type ILIKE '%7z%' OR fi.mime_type ILIKE '%gzip%' OR fi.mime_type ILIKE '%compressed%')";
+const DOCUMENT_MIME_SQL =
+  "(fi.mime_type ILIKE 'text/%' OR fi.mime_type ILIKE '%pdf%' OR fi.mime_type ILIKE '%document%' OR fi.mime_type ILIKE '%sheet%' OR fi.mime_type ILIKE '%presentation%' OR fi.mime_type ILIKE '%json%' OR fi.mime_type ILIKE '%xml%' OR fi.mime_type ILIKE '%msword%' OR fi.mime_type ILIKE '%officedocument%')";
+
+function buildMimeFilterSql(type: z.infer<typeof fileTypeSchema>): string | null {
+  switch (type) {
+    case "image":
+      return IMAGE_MIME_SQL;
+    case "video":
+      return VIDEO_MIME_SQL;
+    case "audio":
+      return AUDIO_MIME_SQL;
+    case "archive":
+      return ARCHIVE_MIME_SQL;
+    case "document":
+      return DOCUMENT_MIME_SQL;
+    case "other":
+      return `NOT (${IMAGE_MIME_SQL} OR ${VIDEO_MIME_SQL} OR ${AUDIO_MIME_SQL} OR ${ARCHIVE_MIME_SQL} OR ${DOCUMENT_MIME_SQL})`;
+    default:
+      return null;
+  }
 }
 
-function mapFile(row: FileRow) {
-  return {
-    id: row.id,
-    name: row.name,
-    mimeType: row.mime_type,
-    sizeBytes: Number(row.size_bytes),
-    status: row.status,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-function handleDriveError(err: unknown, reply: FastifyReply) {
-  if (err instanceof DriveAuthError) {
-    return reply.code(502).send({ error: "DRIVE_AUTH_ERROR", message: err.message });
-  }
-  if (err instanceof DriveQuotaError) {
-    return reply.code(507).send({ error: "DRIVE_QUOTA_EXCEEDED", message: err.message });
-  }
-  throw err;
-}
+const FOLDER_PATHS_CTE = `
+WITH RECURSIVE folder_paths AS (
+  SELECT id, name, parent_id, name::text AS path
+  FROM folders
+  WHERE user_id = $1 AND parent_id IS NULL
+  UNION ALL
+  SELECT f.id, f.name, f.parent_id, fp.path || ' / ' || f.name
+  FROM folders f
+  INNER JOIN folder_paths fp ON f.parent_id = fp.id
+  WHERE f.user_id = $1
+)`;
 
 export function registerFileRoutes(
   app: FastifyInstance,
@@ -65,25 +103,151 @@ export function registerFileRoutes(
   drive: DriveClient,
   requireAuth: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>
 ) {
+  app.get("/api/files/tags", { preHandler: requireAuth }, async (request) => {
+    const userId = request.authUser!.id;
+    const res = await db.query<{ tag: string }>(
+      `SELECT DISTINCT t AS tag
+       FROM (
+         SELECT unnest(tags) AS t FROM folders WHERE user_id = $1
+         UNION
+         SELECT unnest(tags) AS t FROM files WHERE user_id = $1 AND status = 'ready'
+       ) sub
+       WHERE btrim(t) <> ''
+       ORDER BY LOWER(t) ASC, t ASC`,
+      [userId]
+    );
+    return { tags: res.rows.map((r) => r.tag) };
+  });
+
   app.get("/api/files", { preHandler: requireAuth }, async (request, reply) => {
     const queryParsed = listFilesQuerySchema.safeParse(request.query);
     if (!queryParsed.success) {
       return reply.code(400).send({ error: "INVALID_QUERY" });
     }
     const query = queryParsed.data;
-    const params: unknown[] = [request.authUser!.id];
-    const conditions = ["user_id = $1", "status = 'ready'"];
+    const userId = request.authUser!.id;
+    const q = query.q?.trim() ?? "";
+    const tag = query.tag?.trim() ?? "";
+    const type = query.type ?? "all";
+    const isSearch = Boolean(q || tag || type !== "all");
 
-    if (query.q?.trim()) {
-      params.push(`%${query.q.trim()}%`);
-      conditions.push(`name ILIKE $${params.length}`);
+    if (!isSearch) {
+      let breadcrumbs: { id: string; name: string }[] = [];
+      const targetFolderId = query.folderId ?? null;
+
+      if (targetFolderId) {
+        const existsRes = await db.query<{ id: string }>(
+          `SELECT id FROM folders WHERE id = $1 AND user_id = $2 LIMIT 1`,
+          [targetFolderId, userId]
+        );
+        if (!existsRes.rows[0]) {
+          return reply.code(404).send({ error: "FOLDER_NOT_FOUND" });
+        }
+        const crumbsRes = await db.query<{ id: string; name: string }>(
+          `WITH RECURSIVE ancestors AS (
+             SELECT id, parent_id, name, 0 AS depth
+             FROM folders
+             WHERE id = $1 AND user_id = $2
+             UNION ALL
+             SELECT f.id, f.parent_id, f.name, a.depth + 1
+             FROM folders f
+             INNER JOIN ancestors a ON f.id = a.parent_id
+             WHERE f.user_id = $2
+           )
+           SELECT id, name FROM ancestors ORDER BY depth DESC`,
+          [targetFolderId, userId]
+        );
+        breadcrumbs = crumbsRes.rows;
+      }
+
+      const [foldersRes, filesRes] = await Promise.all([
+        db.query<FolderRow>(
+          `SELECT * FROM folders
+           WHERE user_id = $1 AND parent_id IS NOT DISTINCT FROM $2
+           ORDER BY LOWER(name) ASC`,
+          [userId, targetFolderId]
+        ),
+        db.query<FileRow>(
+          `SELECT * FROM files
+           WHERE user_id = $1 AND status = 'ready' AND folder_id IS NOT DISTINCT FROM $2
+           ORDER BY created_at DESC`,
+          [userId, targetFolderId]
+        ),
+      ]);
+
+      return {
+        breadcrumbs,
+        folders: foldersRes.rows.map(mapFolder),
+        files: filesRes.rows.map(mapFile),
+        isSearch: false,
+      };
     }
 
-    const res = await db.query<FileRow>(
-      `SELECT * FROM files WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC`,
-      params
-    );
-    return { files: res.rows.map(mapFile) };
+    // Search mode
+    let folders: ReturnType<typeof mapFolder>[] = [];
+    if (type === "all" || type === "folder") {
+      const fParams: unknown[] = [userId];
+      const fConditions = ["f.user_id = $1"];
+      if (q) {
+        fParams.push(`%${q}%`);
+        const idx = fParams.length;
+        fConditions.push(
+          `(f.name ILIKE $${idx} OR COALESCE(f.description, '') ILIKE $${idx} OR EXISTS (SELECT 1 FROM unnest(f.tags) t WHERE t ILIKE $${idx}))`
+        );
+      }
+      if (tag) {
+        fParams.push(tag);
+        fConditions.push(`$${fParams.length} = ANY(f.tags)`);
+      }
+      const foldersRes = await db.query<FolderRow>(
+        `${FOLDER_PATHS_CTE}
+         SELECT f.*, COALESCE(fp.path, '') AS folder_path
+         FROM folders f
+         LEFT JOIN folder_paths fp ON fp.id = f.parent_id
+         WHERE ${fConditions.join(" AND ")}
+         ORDER BY LOWER(f.name) ASC`,
+        fParams
+      );
+      folders = foldersRes.rows.map(mapFolder);
+    }
+
+    let files: ReturnType<typeof mapFile>[] = [];
+    if (type !== "folder") {
+      const fiParams: unknown[] = [userId];
+      const fiConditions = ["fi.user_id = $1", "fi.status = 'ready'"];
+      if (q) {
+        fiParams.push(`%${q}%`);
+        const idx = fiParams.length;
+        fiConditions.push(
+          `(fi.name ILIKE $${idx} OR COALESCE(fi.description, '') ILIKE $${idx} OR EXISTS (SELECT 1 FROM unnest(fi.tags) t WHERE t ILIKE $${idx}))`
+        );
+      }
+      if (tag) {
+        fiParams.push(tag);
+        fiConditions.push(`$${fiParams.length} = ANY(fi.tags)`);
+      }
+      const mimeSql = buildMimeFilterSql(type);
+      if (mimeSql) {
+        fiConditions.push(mimeSql);
+      }
+      const filesRes = await db.query<FileRow>(
+        `${FOLDER_PATHS_CTE}
+         SELECT fi.*, COALESCE(fp.path, '') AS folder_path
+         FROM files fi
+         LEFT JOIN folder_paths fp ON fp.id = fi.folder_id
+         WHERE ${fiConditions.join(" AND ")}
+         ORDER BY fi.created_at DESC`,
+        fiParams
+      );
+      files = filesRes.rows.map(mapFile);
+    }
+
+    return {
+      breadcrumbs: [],
+      folders,
+      files,
+      isSearch: true,
+    };
   });
 
   app.post("/api/files/init-upload", { preHandler: requireAuth }, async (request, reply) => {
@@ -96,29 +260,49 @@ export function registerFileRoutes(
     }
 
     const userId = request.authUser!.id;
+    const targetFolderId = parsed.data.folderId ?? null;
+
+    if (targetFolderId) {
+      const folderCheck = await db.query<{ id: string }>(
+        `SELECT id FROM folders WHERE id = $1 AND user_id = $2 LIMIT 1`,
+        [targetFolderId, userId]
+      );
+      if (!folderCheck.rows[0]) {
+        return reply.code(404).send({ error: "FOLDER_NOT_FOUND" });
+      }
+    }
+
     try {
       const userRes = await db.query<{ drive_folder_id: string | null }>(
         `SELECT drive_folder_id FROM users WHERE id = $1 LIMIT 1`,
         [userId]
       );
-      let folderId = userRes.rows[0]?.drive_folder_id ?? null;
-      if (!folderId) {
-        folderId = await drive.ensureUserFolder(userId);
+      let driveFolderId = userRes.rows[0]?.drive_folder_id ?? null;
+      if (!driveFolderId) {
+        driveFolderId = await drive.ensureUserFolder(userId);
         await db.query(`UPDATE users SET drive_folder_id = $1 WHERE id = $2`, [
-          folderId,
+          driveFolderId,
           userId,
         ]);
       }
 
       const fileRes = await db.query<{ id: string }>(
-        `INSERT INTO files (user_id, name, mime_type, size_bytes, status)
-         VALUES ($1, $2, $3, $4, 'pending')
+        `INSERT INTO files (user_id, folder_id, name, description, tags, mime_type, size_bytes, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
          RETURNING id`,
-        [userId, parsed.data.name.trim(), parsed.data.mimeType, parsed.data.sizeBytes]
+        [
+          userId,
+          targetFolderId,
+          parsed.data.name.trim(),
+          normalizeDescription(parsed.data.description),
+          normalizeTags(parsed.data.tags),
+          parsed.data.mimeType,
+          parsed.data.sizeBytes,
+        ]
       );
 
       const uploadUrl = await drive.createResumableUploadUrl({
-        folderId,
+        folderId: driveFolderId,
         name: parsed.data.name.trim(),
         mimeType: parsed.data.mimeType,
         sizeBytes: parsed.data.sizeBytes,
@@ -129,6 +313,66 @@ export function registerFileRoutes(
     } catch (err) {
       return handleDriveError(err, reply);
     }
+  });
+
+  app.patch("/api/files/:id", { preHandler: requireAuth }, async (request, reply) => {
+    const paramsParsed = idParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      return reply.code(400).send({ error: "INVALID_ID" });
+    }
+    const parsed = patchFileSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "INVALID_INPUT", details: parsed.error.flatten() });
+    }
+
+    const { id } = paramsParsed.data;
+    const userId = request.authUser!.id;
+
+    const existing = await db.query<FileRow>(
+      `SELECT * FROM files WHERE id = $1 AND user_id = $2 LIMIT 1`,
+      [id, userId]
+    );
+    if (!existing.rows[0]) {
+      return reply.code(404).send({ error: "NOT_FOUND" });
+    }
+
+    if (parsed.data.folderId !== undefined && parsed.data.folderId !== null) {
+      const folderCheck = await db.query<{ id: string }>(
+        `SELECT id FROM folders WHERE id = $1 AND user_id = $2 LIMIT 1`,
+        [parsed.data.folderId, userId]
+      );
+      if (!folderCheck.rows[0]) {
+        return reply.code(404).send({ error: "FOLDER_NOT_FOUND" });
+      }
+    }
+
+    const params: unknown[] = [id, userId];
+    const sets: string[] = [];
+
+    if (parsed.data.name !== undefined) {
+      params.push(parsed.data.name.trim());
+      sets.push(`name = $${params.length}`);
+    }
+    if (parsed.data.description !== undefined) {
+      params.push(normalizeDescription(parsed.data.description));
+      sets.push(`description = $${params.length}`);
+    }
+    if (parsed.data.tags !== undefined) {
+      params.push(normalizeTags(parsed.data.tags));
+      sets.push(`tags = $${params.length}`);
+    }
+    if (parsed.data.folderId !== undefined) {
+      params.push(parsed.data.folderId);
+      sets.push(`folder_id = $${params.length}`);
+    }
+
+    sets.push("updated_at = now()");
+
+    const updated = await db.query<FileRow>(
+      `UPDATE files SET ${sets.join(", ")} WHERE id = $1 AND user_id = $2 RETURNING *`,
+      params
+    );
+    return { file: mapFile(updated.rows[0]) };
   });
 
   app.post("/api/files/:id/complete", { preHandler: requireAuth }, async (request, reply) => {
