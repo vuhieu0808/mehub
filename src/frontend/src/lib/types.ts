@@ -7,13 +7,55 @@ export interface User {
 
 export interface FileItem {
   id: string;
+  folderId: string | null;
   name: string;
+  description: string | null;
+  tags: string[];
+  folderPath?: string;
   mimeType: string;
   sizeBytes: number;
   status: "pending" | "ready";
   createdAt: string;
   updatedAt: string;
 }
+
+export interface FolderItem {
+  id: string;
+  parentId: string | null;
+  name: string;
+  description: string | null;
+  tags: string[];
+  folderPath?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BreadcrumbItem {
+  id: string;
+  name: string;
+}
+
+export interface FolderTreeNode {
+  id: string;
+  parentId: string | null;
+  name: string;
+}
+
+export interface FolderStats {
+  folderCount: number;
+  fileCount: number;
+  totalBytes: number;
+}
+
+export type FileTypeFilter =
+  | "all"
+  | "folder"
+  | "image"
+  | "video"
+  | "audio"
+  | "document"
+  | "archive"
+  | "other";
 
 export interface NoteItem {
   id: string;
