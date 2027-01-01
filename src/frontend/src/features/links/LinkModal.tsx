@@ -91,15 +91,27 @@ export function LinkModal({
 
   if (!shouldRender) return null;
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+function normalizeUrl(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(trimmed) || /^javascript:/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `https://${trimmed}`;
+}
+
+async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmedUrl = url.trim();
+    const normalizedUrl = normalizeUrl(url);
     const trimmedTitle = title.trim();
     const trimmedDescription = description.trim();
 
-    if (!trimmedUrl || !isValidHttpUrl(trimmedUrl)) {
-      setLocalError("Vui lòng nhập URL hợp lệ bắt đầu bằng http:// hoặc https://.");
+    if (!normalizedUrl || !isValidHttpUrl(normalizedUrl)) {
+      setLocalError("Vui lòng nhập URL hợp lệ (ví dụ: example.com hoặc https://example.com).");
       return;
+    }
+    if (normalizedUrl !== url.trim()) {
+      setUrl(normalizedUrl);
     }
     if (!trimmedTitle) {
       setLocalError("Vui lòng nhập tiêu đề liên kết.");
@@ -126,7 +138,7 @@ export function LinkModal({
 
     setLocalError(null);
     await onSave({
-      url: trimmedUrl,
+      url: normalizedUrl,
       title: trimmedTitle,
       description: trimmedDescription,
       tags,
@@ -207,13 +219,13 @@ export function LinkModal({
           </label>
           <textarea
             id="link-description"
-            rows={3}
+            rows={5}
             maxLength={1000}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Ghi chú ngắn gọn về đường dẫn này…"
             disabled={saving}
-            className="glass-control w-full rounded-2xl px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 disabled:opacity-60"
+            className="glass-control w-full rounded-2xl px-4 py-3 text-sm [overflow-wrap:anywhere] text-slate-900 placeholder:text-slate-400 disabled:opacity-60"
           />
         </div>
 
