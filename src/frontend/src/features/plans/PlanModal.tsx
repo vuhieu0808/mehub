@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { Check, Loader2, Trash2, X } from "lucide-react";
 import { useAnimatedPresence } from "../../components/Motion";
 import type { PlanItem, PlanKind, PlanPriority, PlanStatus } from "../../lib/types";
@@ -130,7 +131,10 @@ export function PlanModal({
   useEffect(() => {
     if (!open) return;
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !saving) onClose();
+      if (e.key === "Escape" && !saving) {
+        e.preventDefault();
+        onClose();
+      }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
@@ -212,9 +216,10 @@ export function PlanModal({
   const displayError = localError || error;
   const isDone = status === "done";
 
-  return (
+  return createPortal(
     <div
-      className={`fixed inset-0 z-40 flex items-end justify-center bg-slate-900/20 p-3 backdrop-blur-sm md:items-center ${
+      data-plan-modal="true"
+      className={`fixed inset-0 z-50 flex items-end justify-center bg-slate-900/20 p-3 backdrop-blur-sm md:items-center ${
         isExiting ? "animate-fade-out pointer-events-none" : "animate-fade-in"
       }`}
       onClick={(e) => {
@@ -456,6 +461,7 @@ export function PlanModal({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

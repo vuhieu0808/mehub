@@ -129,9 +129,13 @@ export function PlanCard({
         onDragStart={onDragStart}
         onDragEnd={onDragEnd}
         onClick={() => onEdit(plan)}
-        className={`group flex items-start gap-3 rounded-2xl border border-white/75 bg-white/70 px-3.5 py-3 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] ${
+        className={`group flex items-start gap-3 rounded-2xl border px-3.5 py-3 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(15,23,42,0.18)] ${
           draggable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
-        } ${meta.borderClass} ${isDragging ? "opacity-45" : isDone ? "opacity-55" : ""}`}
+        } ${
+          overdue
+            ? "border-rose-500/35 border-l-[3px] border-l-rose-500 bg-rose-500/8"
+            : `border-white/75 bg-white/70 ${meta.borderClass}`
+        } ${isDragging ? "opacity-45" : isDone ? "opacity-55" : ""}`}
       >
         {plan.kind === "task" ? (
           <button
@@ -246,7 +250,7 @@ export function PlanCard({
             style={{ top: renderedMenu.top, left: renderedMenu.left }}
             onMouseEnter={cancelCloseMenu}
             onMouseLeave={scheduleCloseMenu}
-            className={`glass-popover fixed z-50 w-[236px] rounded-2xl p-1.5 ${
+            className={`glass-popover fixed z-[60] w-[236px] rounded-2xl p-1.5 ${
               menuExiting ? "animate-drop-out pointer-events-none" : "animate-rise-in"
             }`}
             onClick={(e) => e.stopPropagation()}

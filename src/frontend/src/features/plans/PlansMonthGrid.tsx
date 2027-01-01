@@ -7,6 +7,7 @@ import {
   buildMonthGrid,
   comparePlans,
   fromLocalDateKey,
+  isPlanOverdue,
   planOccursOnDateKey,
 } from "./dateUtils";
 import { PlanCard } from "./PlanCard";
@@ -139,7 +140,9 @@ export function PlansMonthGrid({
   useEffect(() => {
     if (!dayModalKey) return;
     function onEsc(e: KeyboardEvent) {
-      if (e.key === "Escape") setDayModalKey(null);
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector('[data-plan-modal="true"]')) return;
+      setDayModalKey(null);
     }
     window.addEventListener("keydown", onEsc);
     return () => window.removeEventListener("keydown", onEsc);
@@ -341,6 +344,7 @@ export function PlansMonthGrid({
                   <div className="mt-1 hidden min-h-0 flex-1 flex-col gap-0.5 overflow-hidden md:flex">
                     {items.slice(0, visibleDesktopCount).map((p) => {
                       const isDragging = dragState?.plan.id === p.id;
+                      const overdue = isPlanOverdue(p);
                       return (
                         <button
                           key={p.id}
@@ -357,7 +361,9 @@ export function PlansMonthGrid({
                           } ${
                             p.status === "done"
                               ? "bg-slate-400/20 text-slate-600 line-through"
-                              : PRIORITY_META[p.priority].chipClass
+                              : overdue
+                                ? "border border-rose-500/45 bg-rose-500/15 text-rose-800"
+                                : PRIORITY_META[p.priority].chipClass
                           }`}
                         >
                           {p.title}
@@ -460,7 +466,7 @@ export function PlansMonthGrid({
 
         return createPortal(
           <div
-            className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[2px] ${
+            className={`fixed inset-0 z-40 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[2px] ${
               dayModalExiting ? "animate-fade-out pointer-events-none" : "animate-fade-in"
             }`}
             onMouseDown={(e) => {
@@ -493,11 +499,7 @@ export function PlansMonthGrid({
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      const targetKey = renderedDayKey;
-                      setDayModalKey(null);
-                      onQuickAdd(targetKey);
-                    }}
+                    onClick={() => onQuickAdd(renderedDayKey)}
                     className="glass-btn-primary inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-semibold"
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -523,11 +525,7 @@ export function PlansMonthGrid({
                     </p>
                     <button
                       type="button"
-                      onClick={() => {
-                        const targetKey = renderedDayKey;
-                        setDayModalKey(null);
-                        onQuickAdd(targetKey);
-                      }}
+                      onClick={() => onQuickAdd(renderedDayKey)}
                       className="glass-control inline-flex items-center gap-1 rounded-full px-4 py-1.5 text-xs font-semibold text-slate-800"
                     >
                       <Plus className="h-3.5 w-3.5" />
@@ -544,10 +542,7 @@ export function PlansMonthGrid({
                         onToggleStar={onToggleStar}
                         onMoveToDate={onMoveToDate}
                         onDelete={onDelete}
-                        onEdit={(p) => {
-                          setDayModalKey(null);
-                          onEdit(p);
-                        }}
+                        onEdit={onEdit}
                       />
                     ))}
                   </div>
