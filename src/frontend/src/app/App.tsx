@@ -26,6 +26,8 @@ import {
   logoutAllSessions,
   logoutSession,
   refreshAccessToken,
+  setOnAuthLost,
+  subscribeAuthLogout,
 } from "../lib/api";
 import {
   clearAllTabStates,
@@ -159,6 +161,22 @@ export function App() {
   useEffect(() => {
     void loadSession();
   }, [loadSession]);
+
+  useEffect(() => {
+    const forceLogout = () => {
+      clearAccessToken();
+      clearAllTabStates();
+      setAccountOpen(false);
+      setUser(null);
+      setAuthError(null);
+    };
+    setOnAuthLost(forceLogout);
+    const unsubscribe = subscribeAuthLogout(forceLogout);
+    return () => {
+      setOnAuthLost(null);
+      unsubscribe();
+    };
+  }, []);
 
   function handleToggleMotion() {
     setMotionEnabled((prev) => {

@@ -110,8 +110,9 @@ export function registerAuthRoutes(
       display_name: string;
       role: "admin" | "member";
       is_active: boolean;
+      token_version?: number;
     }>(
-      `SELECT id, email, password_hash, display_name, role, is_active FROM users WHERE email = $1 LIMIT 1`,
+      `SELECT id, email, password_hash, display_name, role, is_active, token_version FROM users WHERE email = $1 LIMIT 1`,
       [email]
     );
     const user = res.rows[0];
@@ -133,7 +134,10 @@ export function registerAuthRoutes(
     };
     const refreshToken = await issueSession(user.id, getUserAgent(request));
     setRefreshCookie(reply, refreshToken);
-    const accessToken = signAccessToken(authUser, env);
+    const accessToken = signAccessToken(
+      { id: authUser.id, role: authUser.role, tokenVersion: user.token_version ?? 0 },
+      env
+    );
 
     if (wantsBodyTransport(request)) {
       return { accessToken, refreshToken, user: authUser };
@@ -192,7 +196,8 @@ export function registerAuthRoutes(
       id: string;
       role: "admin" | "member";
       is_active: boolean;
-    }>(`SELECT id, role, is_active FROM users WHERE id = $1 LIMIT 1`, [
+      token_version?: number;
+    }>(`SELECT id, role, is_active, token_version FROM users WHERE id = $1 LIMIT 1`, [
       session.user_id,
     ]);
     const user = userRes.rows[0];
@@ -216,7 +221,10 @@ export function registerAuthRoutes(
       session.family_id
     );
     setRefreshCookie(reply, nextRefreshToken);
-    const accessToken = signAccessToken(user, env);
+    const accessToken = signAccessToken(
+      { id: user.id, role: user.role, tokenVersion: user.token_version ?? 0 },
+      env
+    );
 
     if (wantsBodyTransport(request)) {
       return { accessToken, refreshToken: nextRefreshToken };
@@ -239,6 +247,10 @@ export function registerAuthRoutes(
   });
 
   app.post("/api/auth/logout-all", { preHandler: requireAuth }, async (request, reply) => {
+    await db.query(
+      `UPDATE users SET token_version = token_version + 1 WHERE id = $1`,
+      [request.authUser!.id]
+    );
     await db.query(
       `UPDATE refresh_sessions SET revoked_at = now()
        WHERE user_id = $1 AND revoked_at IS NULL`,
@@ -277,10 +289,11 @@ export function registerAuthRoutes(
     }
 
     const newHash = await hashPassword(parsed.data.newPassword);
-    await db.query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [
-      newHash,
-      user.id,
-    ]);
+    const updatedRes = await db.query<{ token_version?: number }>(
+      `UPDATE users SET password_hash = $1, token_version = token_version + 1 WHERE id = $2 RETURNING token_version`,
+      [newHash, user.id]
+    );
+    const nextTokenVersion = updatedRes.rows[0]?.token_version ?? 1;
 
     // Revoke every existing session across all devices, then issue a fresh session for this device.
     await db.query(
@@ -290,7 +303,10 @@ export function registerAuthRoutes(
     );
     const refreshToken = await issueSession(user.id, getUserAgent(request));
     setRefreshCookie(reply, refreshToken);
-    const accessToken = signAccessToken(user, env);
+    const accessToken = signAccessToken(
+      { id: user.id, role: user.role, tokenVersion: nextTokenVersion },
+      env
+    );
 
     if (wantsBodyTransport(request)) {
       return { accessToken, refreshToken };

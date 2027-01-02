@@ -7,6 +7,7 @@ export interface TokenPayload {
   sub: string;
   role: "admin" | "member";
   type: "access" | "refresh";
+  tv?: number;
 }
 
 export const REFRESH_COOKIE_NAME = "mehub_refresh";
@@ -92,10 +93,15 @@ export async function verifyPassword(
 }
 
 export function signAccessToken(
-  user: { id: string; role: "admin" | "member" },
+  user: { id: string; role: "admin" | "member"; tokenVersion?: number },
   env: Env
 ): string {
-  const payload: TokenPayload = { sub: user.id, role: user.role, type: "access" };
+  const payload: TokenPayload = {
+    sub: user.id,
+    role: user.role,
+    type: "access",
+    tv: user.tokenVersion ?? 0,
+  };
   return jwt.sign(payload, env.JWT_ACCESS_SECRET, {
     expiresIn: env.JWT_ACCESS_TTL as SignOptions["expiresIn"],
   });

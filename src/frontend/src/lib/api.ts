@@ -15,9 +15,45 @@ export class ApiError extends Error {
 // Keep accessToken strictly in memory (never in localStorage).
 let accessToken: string | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
+let onAuthLost: (() => void) | null = null;
+
+const AUTH_CHANNEL_NAME = "mehub_auth";
 
 // Clean up any legacy token pair left over from older versions.
 clearLegacyTokens();
+
+export function setOnAuthLost(handler: (() => void) | null): void {
+  onAuthLost = handler;
+}
+
+function broadcastLogout(): void {
+  if (typeof BroadcastChannel === "undefined") return;
+  try {
+    const channel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+    channel.postMessage({ type: "logout" });
+    channel.close();
+  } catch {
+    // Ignore environments where BroadcastChannel is unavailable
+  }
+}
+
+export function subscribeAuthLogout(handler: () => void): () => void {
+  if (typeof BroadcastChannel === "undefined") return () => {};
+  try {
+    const channel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+    channel.onmessage = (event) => {
+      if (event.data?.type === "logout") {
+        accessToken = null;
+        handler();
+      }
+    };
+    return () => {
+      channel.close();
+    };
+  } catch {
+    return () => {};
+  }
+}
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
@@ -86,6 +122,8 @@ async function fetchWithAuth(path: string, init: RequestInit = {}): Promise<Resp
           headers,
           credentials: "include",
         });
+      } else {
+        onAuthLost?.();
       }
     } catch {
       // Preserve original 401 if refresh failed due to network error
@@ -124,6 +162,7 @@ export async function logoutSession(): Promise<void> {
   } finally {
     accessToken = null;
     clearLegacyTokens();
+    broadcastLogout();
   }
 }
 
@@ -131,4 +170,5 @@ export async function logoutAllSessions(): Promise<void> {
   await apiFetch<void>("/api/auth/logout-all", { method: "POST" });
   accessToken = null;
   clearLegacyTokens();
+  broadcastLogout();
 }

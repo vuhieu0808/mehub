@@ -18,6 +18,7 @@ interface MockUser {
   display_name: string;
   role: "admin" | "member";
   is_active: boolean;
+  token_version: number;
 }
 
 interface MockSession {
@@ -52,14 +53,22 @@ function createMockDb(seed: MockUser[]): DbClient {
           display_name: String(params[2]),
           role: (params[3] as "admin" | "member") ?? "member",
           is_active: true,
+          token_version: 0,
         };
         users.push(newUser);
         return { rows: [newUser] as T[], rowCount: 1 };
       }
-      if (sql.startsWith("update users set password_hash = $1 where id = $2")) {
+      if (sql.startsWith("update users set password_hash = $1, token_version = token_version + 1 where id = $2")) {
         const target = users.find((u) => u.id === params[1]);
         if (!target) return { rows: [] as T[], rowCount: 0 };
         target.password_hash = String(params[0]);
+        target.token_version += 1;
+        return { rows: [target] as T[], rowCount: 1 };
+      }
+      if (sql.startsWith("update users set token_version = token_version + 1 where id = $1")) {
+        const target = users.find((u) => u.id === params[0]);
+        if (!target) return { rows: [] as T[], rowCount: 0 };
+        target.token_version += 1;
         return { rows: [target] as T[], rowCount: 1 };
       }
       if (sql.startsWith("update users set")) {
@@ -154,6 +163,7 @@ describe("auth & sessions & account settings", () => {
         display_name: "Owner",
         role: "admin",
         is_active: true,
+        token_version: 0,
       },
       {
         id: "00000000-0000-0000-0000-000000000002",
@@ -162,6 +172,7 @@ describe("auth & sessions & account settings", () => {
         display_name: "Disabled",
         role: "member",
         is_active: false,
+        token_version: 0,
       },
     ]);
 
@@ -244,6 +255,7 @@ describe("auth & sessions & account settings", () => {
     });
     expect(device2.json().refreshToken).toBeTruthy();
     const device2Refresh = device2.json().refreshToken;
+    const device2Access = device2.json().accessToken;
 
     // Change password rejects wrong current password
     const badChange = await app.inject({
@@ -273,13 +285,29 @@ describe("auth & sessions & account settings", () => {
     });
     expect(device2Blocked.statusCode).toBe(401);
 
-    // Logout-all revokes the fresh session too
+    // Old access token from device2 is immediately rejected due to token_version bump
+    const device2MeBlocked = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { authorization: `Bearer ${device2Access}` },
+    });
+    expect(device2MeBlocked.statusCode).toBe(401);
+
+    // Logout-all revokes the fresh session AND immediately invalidates its access token
+    const logoutAllAccess = goodChange.json().accessToken;
     const logoutAll = await app.inject({
       method: "POST",
       url: "/api/auth/logout-all",
-      headers: { authorization: `Bearer ${goodChange.json().accessToken}` },
+      headers: { authorization: `Bearer ${logoutAllAccess}` },
     });
     expect(logoutAll.statusCode).toBe(204);
+
+    const meAfterLogoutAll = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { authorization: `Bearer ${logoutAllAccess}` },
+    });
+    expect(meAfterLogoutAll.statusCode).toBe(401);
 
     const afterLogoutAll = await app.inject({
       method: "POST",

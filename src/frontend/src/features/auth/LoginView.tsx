@@ -92,7 +92,7 @@ export function LoginView({ onLogin }: LoginViewProps) {
               Email
             </label>
             <div className="relative">
-              <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <Mail className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-slate-600" />
               <input
                 id="email"
                 type="email"
@@ -112,7 +112,7 @@ export function LoginView({ onLogin }: LoginViewProps) {
               Mật khẩu
             </label>
             <div className="relative">
-              <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <Lock className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-slate-600" />
               <input
                 id="password"
                 type="password"
