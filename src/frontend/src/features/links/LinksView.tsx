@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ExternalLink,
   Link2,
@@ -9,8 +9,21 @@ import {
   X,
 } from "lucide-react";
 import { ApiError, apiFetch } from "../../lib/api";
+import { loadTabState, saveTabState } from "../../lib/storage";
 import type { LinkItem } from "../../lib/types";
 import { isValidHttpUrl, LinkModal, type LinkFormPayload } from "./LinkModal";
+
+interface LinksTabState {
+  searchInput: string;
+  selectedTag: string | null;
+  scrollY: number;
+}
+
+const DEFAULT_LINKS_TAB_STATE: LinksTabState = {
+  searchInput: "",
+  selectedTag: null,
+  scrollY: 0,
+};
 
 function formatDate(iso: string): string {
   const date = new Date(iso);
@@ -37,13 +50,20 @@ function mapLinkError(err: unknown, fallback: string): string {
 }
 
 export function LinksView() {
+  const initialStateRef = useRef<LinksTabState | null>(null);
+  if (initialStateRef.current === null) {
+    initialStateRef.current = loadTabState<LinksTabState>("links", DEFAULT_LINKS_TAB_STATE);
+  }
+  const initialState = initialStateRef.current;
+
   const [links, setLinks] = useState<LinkItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [searchInput, setSearchInput] = useState("");
-  const [activeQuery, setActiveQuery] = useState("");
-  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState(initialState.searchInput);
+  const [activeQuery, setActiveQuery] = useState(() => initialState.searchInput.trim());
+  const [selectedTag, setSelectedTag] = useState<string | null>(initialState.selectedTag);
+  const restoredScrollRef = useRef(false);
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingLink, setEditingLink] = useState<LinkItem | null>(null);
@@ -52,6 +72,32 @@ export function LinksView() {
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    saveTabState<LinksTabState>("links", { searchInput, selectedTag });
+  }, [searchInput, selectedTag]);
+
+  useEffect(() => {
+    const persistScroll = () => {
+      saveTabState<LinksTabState>("links", { scrollY: Math.max(0, window.scrollY) });
+    };
+    window.addEventListener("beforeunload", persistScroll);
+    return () => {
+      window.removeEventListener("beforeunload", persistScroll);
+      persistScroll();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (loading || restoredScrollRef.current) return;
+    restoredScrollRef.current = true;
+    const savedY = initialStateRef.current?.scrollY ?? 0;
+    if (savedY <= 0) return;
+    const raf = window.requestAnimationFrame(() => {
+      window.scrollTo({ top: savedY, behavior: "auto" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [loading]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

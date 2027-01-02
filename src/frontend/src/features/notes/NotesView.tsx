@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, X } from "lucide-react";
 import { useAnimatedPresence } from "../../components/Motion";
 import { apiFetch } from "../../lib/api";
+import { loadTabState, saveTabState } from "../../lib/storage";
 import type { NoteGroup, NoteItem, NoteViewMode } from "../../lib/types";
 import { NoteModal, type NoteFormPayload } from "./NoteModal";
 import { NotesBoardView } from "./NotesBoardView";
@@ -29,7 +30,47 @@ function loadInitialMode(): NoteViewMode {
   return "board";
 }
 
+interface NotesTabState {
+  searchQuery: string;
+  selectedGroupKey: string;
+  selectedNoteId: string | null;
+  boardScrollLeft: number;
+  libraryScrollTop: number;
+}
+
+const DEFAULT_NOTES_TAB_STATE: NotesTabState = {
+  searchQuery: "",
+  selectedGroupKey: "",
+  selectedNoteId: null,
+  boardScrollLeft: 0,
+  libraryScrollTop: 0,
+};
+
 export function NotesView() {
+  const initialStateRef = useRef<NotesTabState | null>(null);
+  if (initialStateRef.current === null) {
+    const raw = loadTabState<NotesTabState>("notes", DEFAULT_NOTES_TAB_STATE);
+    initialStateRef.current = {
+      searchQuery: typeof raw.searchQuery === "string" ? raw.searchQuery : "",
+      selectedGroupKey: typeof raw.selectedGroupKey === "string" ? raw.selectedGroupKey : "",
+      selectedNoteId:
+        typeof raw.selectedNoteId === "string" && raw.selectedNoteId.trim()
+          ? raw.selectedNoteId
+          : null,
+      boardScrollLeft:
+        typeof raw.boardScrollLeft === "number" && Number.isFinite(raw.boardScrollLeft)
+          ? Math.max(0, raw.boardScrollLeft)
+          : 0,
+      libraryScrollTop:
+        typeof raw.libraryScrollTop === "number" && Number.isFinite(raw.libraryScrollTop)
+          ? Math.max(0, raw.libraryScrollTop)
+          : 0,
+    };
+  }
+  const initialState = initialStateRef.current;
+  const notesRootRef = useRef<HTMLDivElement | null>(null);
+  const restoredScrollRef = useRef(false);
+
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [groups, setGroups] = useState<NoteGroup[]>([]);
   const [loading, setLoading] = useState(true);
@@ -38,10 +79,66 @@ export function NotesView() {
 
   const [mode, setMode] = useState<NoteViewMode>(loadInitialMode);
   const [animateMode, setAnimateMode] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialState.searchQuery);
 
-  const [selectedGroupKey, setSelectedGroupKey] = useState<string>("");
-  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [selectedGroupKey, setSelectedGroupKey] = useState<string>(initialState.selectedGroupKey);
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(initialState.selectedNoteId);
+  const modeRef = useRef<NoteViewMode>(mode);
+  modeRef.current = mode;
+
+  useEffect(() => {
+    saveTabState<NotesTabState>("notes", {
+      searchQuery,
+      selectedGroupKey,
+      selectedNoteId,
+    });
+  }, [searchQuery, selectedGroupKey, selectedNoteId]);
+
+  useEffect(() => {
+    const persistScroll = () => {
+      const root = notesRootRef.current;
+      if (!root) return;
+      if (modeRef.current === "board") {
+        const el = root.querySelector(".plans-scroll.overflow-x-auto");
+        if (el) {
+          saveTabState<NotesTabState>("notes", {
+            boardScrollLeft: Math.max(0, el.scrollLeft),
+          });
+        }
+      } else {
+        const el = root.querySelector(".plans-scroll.overflow-y-auto");
+        if (el) {
+          saveTabState<NotesTabState>("notes", {
+            libraryScrollTop: Math.max(0, el.scrollTop),
+          });
+        }
+      }
+    };
+    window.addEventListener("beforeunload", persistScroll);
+    return () => {
+      window.removeEventListener("beforeunload", persistScroll);
+      persistScroll();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (loading || restoredScrollRef.current) return;
+    restoredScrollRef.current = true;
+    const saved = initialStateRef.current;
+    if (!saved) return;
+    const raf = window.requestAnimationFrame(() => {
+      const root = notesRootRef.current;
+      if (!root) return;
+      if (modeRef.current === "board" && saved.boardScrollLeft > 0) {
+        const el = root.querySelector(".plans-scroll.overflow-x-auto");
+        if (el) el.scrollLeft = saved.boardScrollLeft;
+      } else if (modeRef.current === "library" && saved.libraryScrollTop > 0) {
+        const el = root.querySelector(".plans-scroll.overflow-y-auto");
+        if (el) el.scrollTop = saved.libraryScrollTop;
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [loading]);
 
   const [multiSelect, setMultiSelect] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -86,6 +183,9 @@ export function NotesView() {
 
       setNotes(sortNotes(notesRes.notes));
       setGroups(resolvedGroups);
+      setSelectedNoteId((prev) =>
+        prev && notesRes.notes.some((n) => n.id === prev) ? prev : null
+      );
       setSelectedGroupKey((prev) => {
         if (prev && (prev === UNGROUPED_KEY || resolvedGroups.some((g) => g.name === prev))) {
           return prev;
@@ -447,7 +547,10 @@ export function NotesView() {
   }
 
   return (
-    <div className="flex flex-col gap-4 lg:h-[calc(100dvh-4rem)] lg:overflow-hidden">
+    <div
+      ref={notesRootRef}
+      className="flex flex-col gap-4 lg:h-[calc(100dvh-4rem)] lg:overflow-hidden"
+    >
       <div className="shrink-0">
         <NotesHeader
         mode={mode}

@@ -19,14 +19,18 @@ import { NotesView } from "../features/notes/NotesView";
 import { PlansView } from "../features/plans/PlansView";
 import { ApiError, apiFetch } from "../lib/api";
 import {
+  clearAllTabStates,
   clearTokens,
+  loadActiveTab,
   loadMotionPref,
   loadTokens,
+  saveActiveTab,
   saveMotionPref,
+  type AppTabKey,
 } from "../lib/storage";
 import type { User } from "../lib/types";
 
-type TabKey = "files" | "notes" | "links" | "plans";
+type TabKey = AppTabKey;
 
 interface TabItem {
   key: TabKey;
@@ -112,12 +116,13 @@ export function App() {
     return Boolean(tokens?.accessToken || tokens?.refreshToken);
   });
   const [authError, setAuthError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<TabKey>("plans");
+  const [activeTab, setActiveTab] = useState<TabKey>(() => loadActiveTab());
   const [animateTab, setAnimateTab] = useState(false);
   const [motionEnabled, setMotionEnabled] = useState<boolean>(getInitialMotionEnabled);
 
   function handleSelectTab(tab: TabKey) {
     if (tab === activeTab) return;
+    saveActiveTab(tab);
     setAnimateTab(true);
     setActiveTab(tab);
   }
@@ -161,6 +166,7 @@ export function App() {
 
   function handleLogout() {
     clearTokens();
+    clearAllTabStates();
     setUser(null);
     setAuthError(null);
   }

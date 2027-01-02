@@ -23,6 +23,7 @@ interface PlansTimeGridProps {
   selectedDateKey: string;
   plans: PlanItem[];
   scrollToNowToken?: number;
+  skipInitialScroll?: boolean;
   onSelectDate: (dateKey: string) => void;
   onOpenDay?: (dateKey: string) => void;
   onEdit: (plan: PlanItem) => void;
@@ -249,6 +250,7 @@ export function PlansTimeGrid({
   selectedDateKey,
   plans,
   scrollToNowToken = 0,
+  skipInitialScroll = false,
   onSelectDate,
   onOpenDay,
   onEdit,
@@ -350,14 +352,19 @@ export function PlansTimeGrid({
   const hasTodayColumn = days.some((d) => d.isToday);
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
 
+  const skippedInitialScrollRef = useRef(false);
   useEffect(() => {
+    if (skipInitialScroll && !skippedInitialScrollRef.current) {
+      skippedInitialScrollRef.current = true;
+      return;
+    }
     const el = scrollRef.current?.closest(".plans-scroll");
     if (!el) return;
     const targetMinutes = hasTodayColumn ? Math.max(0, currentMinutes - 120) : 7 * 60;
     const scrollTop = Math.max(0, (targetMinutes / 60) * HOUR_HEIGHT - 24);
     el.scrollTop = scrollTop;
     // Scroll when switching between day/week or jumping to a different selection
-  }, [scope, hasTodayColumn]);
+  }, [scope, hasTodayColumn, skipInitialScroll]);
 
   useEffect(() => {
     if (scrollToNowToken === 0) return;
