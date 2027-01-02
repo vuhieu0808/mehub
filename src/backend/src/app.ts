@@ -25,8 +25,9 @@ export async function buildApp({ db, env, drive }: AppDeps): Promise<FastifyInst
 
   await app.register(cors, {
     origin: env.CORS_ORIGINS,
+    credentials: true,
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Auth-Transport"],
   });
 
   app.get("/api/health", async () => ({ status: "ok" }));

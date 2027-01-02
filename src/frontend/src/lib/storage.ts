@@ -1,25 +1,11 @@
-const KEY = "mehub_tokens";
+const LEGACY_TOKENS_KEY = "mehub_tokens";
 
-export interface StoredTokens {
-  accessToken: string;
-  refreshToken: string;
-}
-
-export function loadTokens(): StoredTokens | null {
+export function clearLegacyTokens(): void {
   try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as StoredTokens) : null;
+    localStorage.removeItem(LEGACY_TOKENS_KEY);
   } catch {
-    return null;
+    // Ignore storage errors
   }
-}
-
-export function saveTokens(tokens: StoredTokens): void {
-  localStorage.setItem(KEY, JSON.stringify(tokens));
-}
-
-export function clearTokens(): void {
-  localStorage.removeItem(KEY);
 }
 
 const MOTION_KEY = "mehub_bg_motion";

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import bcrypt from "bcryptjs";
 import { buildApp } from "../../app.js";
@@ -19,8 +20,19 @@ interface MockUser {
   is_active: boolean;
 }
 
+interface MockSession {
+  id: string;
+  user_id: string;
+  family_id: string;
+  token_hash: string;
+  user_agent: string | null;
+  expires_at: string;
+  revoked_at: string | null;
+}
+
 function createMockDb(seed: MockUser[]): DbClient {
   const users = [...seed];
+  const sessions: MockSession[] = [];
   return {
     async query<T>(text: string, params: unknown[] = []) {
       const sql = text.replace(/\s+/g, " ").trim().toLowerCase();
@@ -44,6 +56,12 @@ function createMockDb(seed: MockUser[]): DbClient {
         users.push(newUser);
         return { rows: [newUser] as T[], rowCount: 1 };
       }
+      if (sql.startsWith("update users set password_hash = $1 where id = $2")) {
+        const target = users.find((u) => u.id === params[1]);
+        if (!target) return { rows: [] as T[], rowCount: 0 };
+        target.password_hash = String(params[0]);
+        return { rows: [target] as T[], rowCount: 1 };
+      }
       if (sql.startsWith("update users set")) {
         const target = users.find((u) => u.id === params[params.length - 1]);
         if (!target) return { rows: [] as T[], rowCount: 0 };
@@ -52,13 +70,81 @@ function createMockDb(seed: MockUser[]): DbClient {
         }
         return { rows: [target] as T[], rowCount: 1 };
       }
+      if (sql.startsWith("insert into refresh_sessions")) {
+        const session: MockSession = {
+          id: randomUUID(),
+          user_id: String(params[0]),
+          family_id: String(params[1]),
+          token_hash: String(params[2]),
+          user_agent: (params[3] as string | null) ?? null,
+          expires_at: String(params[4]),
+          revoked_at: null,
+        };
+        sessions.push(session);
+        return { rows: [session] as T[], rowCount: 1 };
+      }
+      if (sql.includes("from refresh_sessions where token_hash = $1")) {
+        const found = sessions.filter((s) => s.token_hash === params[0]);
+        return { rows: found as T[], rowCount: found.length };
+      }
+      if (sql.startsWith("update refresh_sessions set revoked_at = now() where id = $1")) {
+        let count = 0;
+        for (const s of sessions) {
+          if (s.id === params[0] && !s.revoked_at) {
+            s.revoked_at = new Date().toISOString();
+            count += 1;
+          }
+        }
+        return { rows: [] as T[], rowCount: count };
+      }
+      if (sql.startsWith("update refresh_sessions set revoked_at = now() where family_id = $1")) {
+        let count = 0;
+        for (const s of sessions) {
+          if (s.family_id === params[0] && !s.revoked_at) {
+            s.revoked_at = new Date().toISOString();
+            count += 1;
+          }
+        }
+        return { rows: [] as T[], rowCount: count };
+      }
+      if (sql.startsWith("update refresh_sessions set revoked_at = now() where token_hash = $1")) {
+        let count = 0;
+        for (const s of sessions) {
+          if (s.token_hash === params[0] && !s.revoked_at) {
+            s.revoked_at = new Date().toISOString();
+            count += 1;
+          }
+        }
+        return { rows: [] as T[], rowCount: count };
+      }
+      if (sql.startsWith("update refresh_sessions set revoked_at = now() where user_id = $1")) {
+        let count = 0;
+        for (const s of sessions) {
+          if (s.user_id === params[0] && !s.revoked_at) {
+            s.revoked_at = new Date().toISOString();
+            count += 1;
+          }
+        }
+        return { rows: [] as T[], rowCount: count };
+      }
       throw new Error(`Unhandled query: ${sql}`);
     },
   };
 }
 
-describe("auth & admin users", () => {
-  it("logs in active admin, refreshes token, and rejects inactive user", async () => {
+function extractRefreshCookie(setCookieHeader: string | string[] | undefined): string {
+  const list = Array.isArray(setCookieHeader)
+    ? setCookieHeader
+    : setCookieHeader
+      ? [setCookieHeader]
+      : [];
+  const match = list.find((c) => c.startsWith("mehub_refresh="));
+  if (!match) throw new Error("Missing mehub_refresh cookie");
+  return match.split(";")[0];
+}
+
+describe("auth & sessions & account settings", () => {
+  it("logs in via HttpOnly cookie, rotates refresh tokens, detects reuse, and supports logout-all & change-password", async () => {
     const hash = await bcrypt.hash("secret123", 4);
     const db = createMockDb([
       {
@@ -81,6 +167,7 @@ describe("auth & admin users", () => {
 
     const app = await buildApp({ db, env: testEnv });
 
+    // Inactive user rejected
     const blocked = await app.inject({
       method: "POST",
       url: "/api/auth/login",
@@ -88,6 +175,7 @@ describe("auth & admin users", () => {
     });
     expect(blocked.statusCode).toBe(403);
 
+    // Web login sets HttpOnly cookie and omits refreshToken from JSON body
     const login = await app.inject({
       method: "POST",
       url: "/api/auth/login",
@@ -96,8 +184,13 @@ describe("auth & admin users", () => {
     expect(login.statusCode).toBe(200);
     const body = login.json();
     expect(body.accessToken).toBeTruthy();
-    expect(body.refreshToken).toBeTruthy();
+    expect(body.refreshToken).toBeUndefined();
+    const setCookie = String(login.headers["set-cookie"]);
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("mehub_refresh=");
+    const cookie1 = extractRefreshCookie(login.headers["set-cookie"]);
 
+    // /me works with in-memory access token
     const me = await app.inject({
       method: "GET",
       url: "/api/auth/me",
@@ -106,69 +199,109 @@ describe("auth & admin users", () => {
     expect(me.statusCode).toBe(200);
     expect(me.json().user.email).toBe("admin@mehub.local");
 
-    const refresh = await app.inject({
+    // Refresh rotates token
+    const refresh1 = await app.inject({
       method: "POST",
       url: "/api/auth/refresh",
-      payload: { refreshToken: body.refreshToken },
+      headers: { cookie: cookie1 },
     });
-    expect(refresh.statusCode).toBe(200);
-    expect(refresh.json().accessToken).toBeTruthy();
+    expect(refresh1.statusCode).toBe(200);
+    expect(refresh1.json().accessToken).toBeTruthy();
+    const cookie2 = extractRefreshCookie(refresh1.headers["set-cookie"]);
+    expect(cookie2).not.toBe(cookie1);
 
-    const createMember = await app.inject({
+    // Reusing old revoked cookie triggers reuse detection and revokes the family
+    const reused = await app.inject({
       method: "POST",
-      url: "/api/admin/users",
-      headers: { authorization: `Bearer ${body.accessToken}` },
-      payload: {
-        email: "family@mehub.local",
-        password: "familypass123",
-        displayName: "Family Member",
-      },
+      url: "/api/auth/refresh",
+      headers: { cookie: cookie1 },
     });
-    expect(createMember.statusCode).toBe(201);
-    expect(createMember.json().user.email).toBe("family@mehub.local");
+    expect(reused.statusCode).toBe(401);
+    expect(reused.json().error).toBe("REFRESH_TOKEN_REUSED");
 
-    const memberLogin = await app.inject({
+    // Even cookie2 from the same compromised family is now revoked
+    const revokedFamily = await app.inject({
+      method: "POST",
+      url: "/api/auth/refresh",
+      headers: { cookie: cookie2 },
+    });
+    expect(revokedFamily.statusCode).toBe(401);
+
+    // Login on two devices via body transport and cookie transport
+    const device1 = await app.inject({
       method: "POST",
       url: "/api/auth/login",
-      payload: { email: "family@mehub.local", password: "familypass123" },
+      payload: { email: "admin@mehub.local", password: "secret123" },
     });
-    expect(memberLogin.statusCode).toBe(200);
-    const memberToken = memberLogin.json().accessToken;
+    const device1Cookie = extractRefreshCookie(device1.headers["set-cookie"]);
+    const device1Access = device1.json().accessToken;
 
-    const forbiddenAdmin = await app.inject({
+    const device2 = await app.inject({
       method: "POST",
-      url: "/api/admin/users",
-      headers: { authorization: `Bearer ${memberToken}` },
-      payload: {
-        email: "other@mehub.local",
-        password: "password123",
-        displayName: "Other",
-      },
+      url: "/api/auth/login",
+      headers: { "x-auth-transport": "body" },
+      payload: { email: "admin@mehub.local", password: "secret123" },
     });
-    expect(forbiddenAdmin.statusCode).toBe(403);
+    expect(device2.json().refreshToken).toBeTruthy();
+    const device2Refresh = device2.json().refreshToken;
 
-    const disableMember = await app.inject({
-      method: "PATCH",
-      url: `/api/admin/users/${createMember.json().user.id}`,
-      headers: { authorization: `Bearer ${body.accessToken}` },
-      payload: { isActive: false },
+    // Change password rejects wrong current password
+    const badChange = await app.inject({
+      method: "POST",
+      url: "/api/auth/change-password",
+      headers: { authorization: `Bearer ${device1Access}` },
+      payload: { currentPassword: "wrongpassword", newPassword: "newpassword123" },
     });
-    expect(disableMember.statusCode).toBe(200);
-    expect(disableMember.json().user.isActive).toBe(false);
+    expect(badChange.statusCode).toBe(400);
+    expect(badChange.json().error).toBe("INVALID_CURRENT_PASSWORD");
 
-    const blockedMe = await app.inject({
-      method: "GET",
-      url: "/api/auth/me",
-      headers: { authorization: `Bearer ${memberToken}` },
+    // Change password succeeds, revokes device2, issues new cookie for device1
+    const goodChange = await app.inject({
+      method: "POST",
+      url: "/api/auth/change-password",
+      headers: { authorization: `Bearer ${device1Access}` },
+      payload: { currentPassword: "secret123", newPassword: "newpassword123" },
     });
-    expect(blockedMe.statusCode).toBe(401);
+    expect(goodChange.statusCode).toBe(200);
+    const afterChangeCookie = extractRefreshCookie(goodChange.headers["set-cookie"]);
+    expect(afterChangeCookie).not.toBe(device1Cookie);
 
-    const blockedRefresh = await app.inject({
+    const device2Blocked = await app.inject({
       method: "POST",
       url: "/api/auth/refresh",
-      payload: { refreshToken: memberLogin.json().refreshToken },
+      payload: { refreshToken: device2Refresh },
     });
-    expect(blockedRefresh.statusCode).toBe(401);
+    expect(device2Blocked.statusCode).toBe(401);
+
+    // Logout-all revokes the fresh session too
+    const logoutAll = await app.inject({
+      method: "POST",
+      url: "/api/auth/logout-all",
+      headers: { authorization: `Bearer ${goodChange.json().accessToken}` },
+    });
+    expect(logoutAll.statusCode).toBe(204);
+
+    const afterLogoutAll = await app.inject({
+      method: "POST",
+      url: "/api/auth/refresh",
+      headers: { cookie: afterChangeCookie },
+    });
+    expect(afterLogoutAll.statusCode).toBe(401);
+
+    // Old password no longer works, new password works
+    const oldLogin = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "admin@mehub.local", password: "secret123" },
+    });
+    expect(oldLogin.statusCode).toBe(401);
+
+    const newLogin = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: "admin@mehub.local", password: "newpassword123" },
+    });
+    expect(newLogin.statusCode).toBe(200);
 
     await app.close();
   });

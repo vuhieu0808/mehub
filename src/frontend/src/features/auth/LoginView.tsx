@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Loader2, Lock, Mail } from "lucide-react";
-import { ApiError, apiFetch } from "../../lib/api";
-import { saveTokens } from "../../lib/storage";
+import { ApiError, apiFetch, setAccessToken } from "../../lib/api";
 import type { User } from "../../lib/types";
 
 interface LoginResponse {
   accessToken: string;
-  refreshToken: string;
   user: User;
 }
 
@@ -61,7 +59,7 @@ export function LoginView({ onLogin }: LoginViewProps) {
         method: "POST",
         body: JSON.stringify({ email: email.trim(), password }),
       });
-      saveTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
+      setAccessToken(data.accessToken);
       onLogin(data.user);
     } catch (err) {
       setError(mapLoginError(err));
