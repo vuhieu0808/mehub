@@ -7,6 +7,11 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(32),
   JWT_ACCESS_TTL: z.string().default("30m"),
   JWT_REFRESH_TTL: z.string().default("30d"),
+  AUTH_COOKIE_SECURE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  AUTH_COOKIE_SAMESITE: z.enum(["lax", "none"]).default("lax"),
   CORS_ORIGINS: z
     .string()
     .default(

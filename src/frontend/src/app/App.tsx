@@ -8,22 +8,31 @@ import {
   NotebookPen,
   Pause,
   Play,
+  Settings,
   User as UserIcon,
   type LucideIcon,
 } from "lucide-react";
 import { LiveWallpaper } from "../components/LiveWallpaper";
+import { AccountSettingsModal } from "../features/auth/AccountSettingsModal";
 import { FilesView } from "../features/files/FilesView";
 import { LoginView } from "../features/auth/LoginView";
 import { LinksView } from "../features/links/LinksView";
 import { NotesView } from "../features/notes/NotesView";
 import { PlansView } from "../features/plans/PlansView";
-import { ApiError, apiFetch } from "../lib/api";
+import {
+  ApiError,
+  apiFetch,
+  clearAccessToken,
+  logoutAllSessions,
+  logoutSession,
+  refreshAccessToken,
+  setOnAuthLost,
+  subscribeAuthLogout,
+} from "../lib/api";
 import {
   clearAllTabStates,
-  clearTokens,
   loadActiveTab,
   loadMotionPref,
-  loadTokens,
   saveActiveTab,
   saveMotionPref,
   type AppTabKey,
@@ -111,14 +120,12 @@ function getInitialMotionEnabled(): boolean {
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
-  const [checkingAuth, setCheckingAuth] = useState(() => {
-    const tokens = loadTokens();
-    return Boolean(tokens?.accessToken || tokens?.refreshToken);
-  });
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>(() => loadActiveTab());
   const [animateTab, setAnimateTab] = useState(false);
   const [motionEnabled, setMotionEnabled] = useState<boolean>(getInitialMotionEnabled);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   function handleSelectTab(tab: TabKey) {
     if (tab === activeTab) return;
@@ -128,21 +135,20 @@ export function App() {
   }
 
   const loadSession = useCallback(async () => {
-    const tokens = loadTokens();
-    if (!tokens?.accessToken && !tokens?.refreshToken) {
-      setCheckingAuth(false);
-      setUser(null);
-      return;
-    }
-
     setCheckingAuth(true);
     setAuthError(null);
     try {
+      const nextAccess = await refreshAccessToken();
+      if (!nextAccess) {
+        clearAccessToken();
+        setUser(null);
+        return;
+      }
       const data = await apiFetch<{ user: User }>("/api/auth/me");
       setUser(data.user);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        clearTokens();
+        clearAccessToken();
         setUser(null);
       } else {
         setAuthError("Không thể kiểm tra phiên đăng nhập.");
@@ -156,6 +162,22 @@ export function App() {
     void loadSession();
   }, [loadSession]);
 
+  useEffect(() => {
+    const forceLogout = () => {
+      clearAccessToken();
+      clearAllTabStates();
+      setAccountOpen(false);
+      setUser(null);
+      setAuthError(null);
+    };
+    setOnAuthLost(forceLogout);
+    const unsubscribe = subscribeAuthLogout(forceLogout);
+    return () => {
+      setOnAuthLost(null);
+      unsubscribe();
+    };
+  }, []);
+
   function handleToggleMotion() {
     setMotionEnabled((prev) => {
       const next = !prev;
@@ -164,9 +186,18 @@ export function App() {
     });
   }
 
-  function handleLogout() {
-    clearTokens();
+  async function handleLogout() {
+    await logoutSession();
     clearAllTabStates();
+    setAccountOpen(false);
+    setUser(null);
+    setAuthError(null);
+  }
+
+  async function handleLogoutAll() {
+    await logoutAllSessions();
+    clearAllTabStates();
+    setAccountOpen(false);
     setUser(null);
     setAuthError(null);
   }
@@ -276,7 +307,13 @@ export function App() {
               <span>{motionEnabled ? "Nền động" : "Nền tĩnh"}</span>
             </button>
 
-            <div className="flex items-center gap-2.5 rounded-2xl border border-white/60 bg-white/45 px-3 py-2">
+            <button
+              type="button"
+              onClick={() => setAccountOpen(true)}
+              aria-label="Cài đặt tài khoản"
+              title="Cài đặt tài khoản"
+              className="flex w-full items-center gap-2.5 rounded-2xl border border-white/60 bg-white/45 px-3 py-2 text-left transition hover:bg-white/70"
+            >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/70 bg-sky-500/15 text-sky-700">
                 <UserIcon className="h-4 w-4" />
               </div>
@@ -284,11 +321,12 @@ export function App() {
                 <p className="truncate text-sm font-medium text-slate-900">{user.displayName}</p>
                 <p className="truncate text-xs text-slate-600">{user.email}</p>
               </div>
-            </div>
+              <Settings className="h-4 w-4 shrink-0 text-slate-500" />
+            </button>
 
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => void handleLogout()}
               className="flex w-full items-center gap-2.5 rounded-2xl px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-rose-500/12 hover:text-rose-700"
             >
               <LogOut className="h-4 w-4 shrink-0" />
@@ -322,7 +360,16 @@ export function App() {
             </button>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => setAccountOpen(true)}
+              aria-label="Cài đặt tài khoản"
+              title="Cài đặt tài khoản"
+              className="glass-control inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-700"
+            >
+              <Settings className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
               aria-label="Đăng xuất"
               className="glass-control inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:text-rose-700"
             >
@@ -383,6 +430,13 @@ export function App() {
           })}
         </nav>
       </div>
+
+      <AccountSettingsModal
+        open={accountOpen}
+        user={user}
+        onClose={() => setAccountOpen(false)}
+        onLogoutAll={handleLogoutAll}
+      />
     </>
   );
 }

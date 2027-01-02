@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Loader2, Lock, Mail } from "lucide-react";
-import { ApiError, apiFetch } from "../../lib/api";
-import { saveTokens } from "../../lib/storage";
+import { Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
+import { ApiError, apiFetch, setAccessToken } from "../../lib/api";
 import type { User } from "../../lib/types";
 
 interface LoginResponse {
   accessToken: string;
-  refreshToken: string;
   user: User;
 }
 
@@ -33,6 +31,7 @@ function mapLoginError(err: unknown): string {
 export function LoginView({ onLogin }: LoginViewProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [wakingUp, setWakingUp] = useState(false);
@@ -61,7 +60,7 @@ export function LoginView({ onLogin }: LoginViewProps) {
         method: "POST",
         body: JSON.stringify({ email: email.trim(), password }),
       });
-      saveTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
+      setAccessToken(data.accessToken);
       onLogin(data.user);
     } catch (err) {
       setError(mapLoginError(err));
@@ -94,7 +93,7 @@ export function LoginView({ onLogin }: LoginViewProps) {
               Email
             </label>
             <div className="relative">
-              <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <Mail className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-slate-600" />
               <input
                 id="email"
                 type="email"
@@ -114,18 +113,28 @@ export function LoginView({ onLogin }: LoginViewProps) {
               Mật khẩu
             </label>
             <div className="relative">
-              <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <Lock className="pointer-events-none absolute top-1/2 left-3.5 z-10 h-4 w-4 -translate-y-1/2 text-slate-600" />
               <input
                 id="password"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 disabled={submitting}
-                className="glass-control w-full rounded-2xl py-2.5 pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
+                className="glass-control w-full rounded-2xl py-2.5 pr-10 pl-10 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                disabled={submitting}
+                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                title={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                className="absolute top-1/2 right-2.5 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-900/8 hover:text-slate-900 disabled:opacity-50"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
             </div>
           </div>
 

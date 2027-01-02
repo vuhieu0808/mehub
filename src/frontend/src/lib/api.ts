@@ -1,4 +1,4 @@
-import { clearTokens, loadTokens, saveTokens } from "./storage";
+import { clearLegacyTokens } from "./storage";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://localhost:3001").replace(/\/$/, "");
 
@@ -12,31 +12,78 @@ export class ApiError extends Error {
   }
 }
 
+// Keep accessToken strictly in memory (never in localStorage).
+let accessToken: string | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
+let onAuthLost: (() => void) | null = null;
 
-async function performRefresh(): Promise<string | null> {
-  const tokens = loadTokens();
-  if (!tokens?.refreshToken) return null;
+const AUTH_CHANNEL_NAME = "mehub_auth";
 
+// Clean up any legacy token pair left over from older versions.
+clearLegacyTokens();
+
+export function setOnAuthLost(handler: (() => void) | null): void {
+  onAuthLost = handler;
+}
+
+function broadcastLogout(): void {
+  if (typeof BroadcastChannel === "undefined") return;
   try {
-    const res = await fetch(`${API_BASE}/api/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken: tokens.refreshToken }),
-    });
-    if (!res.ok) {
-      clearTokens();
-      return null;
-    }
-    const data = (await res.json()) as { accessToken: string };
-    saveTokens({ accessToken: data.accessToken, refreshToken: tokens.refreshToken });
-    return data.accessToken;
+    const channel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+    channel.postMessage({ type: "logout" });
+    channel.close();
   } catch {
-    return null;
+    // Ignore environments where BroadcastChannel is unavailable
   }
 }
 
-async function tryRefresh(): Promise<string | null> {
+export function subscribeAuthLogout(handler: () => void): () => void {
+  if (typeof BroadcastChannel === "undefined") return () => {};
+  try {
+    const channel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+    channel.onmessage = (event) => {
+      if (event.data?.type === "logout") {
+        accessToken = null;
+        handler();
+      }
+    };
+    return () => {
+      channel.close();
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+export function clearAccessToken(): void {
+  accessToken = null;
+}
+
+async function performRefresh(): Promise<string | null> {
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+    });
+    if (!res.ok) {
+      if (res.status === 401) {
+        accessToken = null;
+      }
+      return null;
+    }
+    const data = (await res.json()) as { accessToken: string };
+    accessToken = data.accessToken;
+    return data.accessToken;
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", "Không thể kết nối tới máy chủ.");
+  }
+}
+
+export async function refreshAccessToken(): Promise<string | null> {
   if (!refreshInFlight) {
     refreshInFlight = performRefresh().finally(() => {
       refreshInFlight = null;
@@ -46,26 +93,40 @@ async function tryRefresh(): Promise<string | null> {
 }
 
 async function fetchWithAuth(path: string, init: RequestInit = {}): Promise<Response> {
-  const tokens = loadTokens();
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (tokens?.accessToken) {
-    headers.set("Authorization", `Bearer ${tokens.accessToken}`);
+  if (accessToken) {
+    headers.set("Authorization", `Bearer ${accessToken}`);
   }
 
-  let res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  let res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+
   if (
     res.status === 401 &&
-    tokens?.refreshToken &&
     path !== "/api/auth/login" &&
-    path !== "/api/auth/refresh"
+    path !== "/api/auth/refresh" &&
+    path !== "/api/auth/logout"
   ) {
-    const newAccess = await tryRefresh();
-    if (newAccess) {
-      headers.set("Authorization", `Bearer ${newAccess}`);
-      res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+    try {
+      const newAccess = await refreshAccessToken();
+      if (newAccess) {
+        headers.set("Authorization", `Bearer ${newAccess}`);
+        res = await fetch(`${API_BASE}${path}`, {
+          ...init,
+          headers,
+          credentials: "include",
+        });
+      } else {
+        onAuthLost?.();
+      }
+    } catch {
+      // Preserve original 401 if refresh failed due to network error
     }
   }
   return res;
@@ -88,4 +149,26 @@ export async function apiDownloadBlob(path: string): Promise<Blob> {
   const res = await fetchWithAuth(path);
   if (!res.ok) throw new ApiError(res.status, "DOWNLOAD_FAILED");
   return res.blob();
+}
+
+export async function logoutSession(): Promise<void> {
+  try {
+    await fetch(`${API_BASE}/api/auth/logout`, {
+      method: "POST",
+      credentials: "include",
+    });
+  } catch {
+    // Always clear client state even if server is unreachable
+  } finally {
+    accessToken = null;
+    clearLegacyTokens();
+    broadcastLogout();
+  }
+}
+
+export async function logoutAllSessions(): Promise<void> {
+  await apiFetch<void>("/api/auth/logout-all", { method: "POST" });
+  accessToken = null;
+  clearLegacyTokens();
+  broadcastLogout();
 }

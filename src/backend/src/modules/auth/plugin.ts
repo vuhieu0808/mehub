@@ -31,12 +31,16 @@ export function createAuthGuards(db: DbClient, env: Env) {
         display_name: string;
         role: "admin" | "member";
         is_active: boolean;
+        token_version?: number;
       }>(
-        `SELECT id, email, display_name, role, is_active FROM users WHERE id = $1 LIMIT 1`,
+        `SELECT id, email, display_name, role, is_active, token_version FROM users WHERE id = $1 LIMIT 1`,
         [payload.sub]
       );
       const user = result.rows[0];
       if (!user || !user.is_active) {
+        return reply.code(401).send({ error: "UNAUTHORIZED" });
+      }
+      if ((payload.tv ?? 0) !== (user.token_version ?? 0)) {
         return reply.code(401).send({ error: "UNAUTHORIZED" });
       }
       request.authUser = {
