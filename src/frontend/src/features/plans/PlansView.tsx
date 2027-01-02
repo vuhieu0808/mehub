@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Eye, Loader2, Plus, Search, X } from "lucide-react";
 import { AnimatedPanel } from "../../components/Motion";
 import { ApiError, apiFetch } from "../../lib/api";
+import { loadTabState, saveTabState } from "../../lib/storage";
 import type { PlanItem, PlanKind, PlanPriority, RecurrenceScope } from "../../lib/types";
 import {
   addDays,
@@ -36,6 +37,24 @@ function resolveOccurrenceDateKey(plan: PlanItem): string | undefined {
 }
 
 type ViewMode = "timeline" | "month";
+
+interface PlansTabState {
+  mode: ViewMode;
+  calendarScope: CalendarScope;
+  sidebarTab: SidebarTab;
+  year: number;
+  monthIndex: number;
+  selectedDateKey: string;
+  query: string;
+  kindFilter: PlanKind | "all";
+  tagFilter: string | null;
+  scrollTop: number;
+}
+
+const VALID_MODES: ReadonlySet<string> = new Set(["timeline", "month"]);
+const VALID_SCOPES: ReadonlySet<string> = new Set(["day", "week", "month"]);
+const VALID_SIDEBAR_TABS: ReadonlySet<string> = new Set(["reminder", "group"]);
+const VALID_KINDS: ReadonlySet<string> = new Set(["all", "task", "event"]);
 
 const CALENDAR_SCOPE_OPTIONS: ReadonlyArray<{ key: CalendarScope; label: string; buttonLabel: string }> = [
   { key: "day", label: "Ngày", buttonLabel: "Lịch ngày" },
@@ -99,12 +118,58 @@ function pickDateForMonth(nextYear: number, nextMonth: number, currentSelected: 
 
 export function PlansView() {
   const now = new Date();
-  const [mode, setMode] = useState<ViewMode>("timeline");
-  const [calendarScope, setCalendarScope] = useState<CalendarScope>("month");
+  const initialStateRef = useRef<PlansTabState | null>(null);
+  if (initialStateRef.current === null) {
+    const fallback: PlansTabState = {
+      mode: "timeline",
+      calendarScope: "month",
+      sidebarTab: "reminder",
+      year: now.getFullYear(),
+      monthIndex: now.getMonth(),
+      selectedDateKey: toLocalDateKey(now),
+      query: "",
+      kindFilter: "all",
+      tagFilter: null,
+      scrollTop: 0,
+    };
+    const raw = loadTabState<PlansTabState>("plans", fallback);
+    const validDateKey =
+      typeof raw.selectedDateKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.selectedDateKey)
+        ? raw.selectedDateKey
+        : fallback.selectedDateKey;
+    initialStateRef.current = {
+      mode: VALID_MODES.has(raw.mode) ? raw.mode : "timeline",
+      calendarScope: VALID_SCOPES.has(raw.calendarScope) ? raw.calendarScope : "month",
+      sidebarTab: VALID_SIDEBAR_TABS.has(raw.sidebarTab) ? raw.sidebarTab : "reminder",
+      year:
+        typeof raw.year === "number" && Number.isInteger(raw.year) && raw.year >= 1970 && raw.year <= 2100
+          ? raw.year
+          : fallback.year,
+      monthIndex:
+        typeof raw.monthIndex === "number" && Number.isInteger(raw.monthIndex) && raw.monthIndex >= 0 && raw.monthIndex <= 11
+          ? raw.monthIndex
+          : fallback.monthIndex,
+      selectedDateKey: validDateKey,
+      query: typeof raw.query === "string" ? raw.query : "",
+      kindFilter: VALID_KINDS.has(raw.kindFilter) ? raw.kindFilter : "all",
+      tagFilter: typeof raw.tagFilter === "string" && raw.tagFilter.trim() ? raw.tagFilter : null,
+      scrollTop:
+        typeof raw.scrollTop === "number" && Number.isFinite(raw.scrollTop)
+          ? Math.max(0, raw.scrollTop)
+          : 0,
+    };
+  }
+  const initialState = initialStateRef.current;
+  const plansRootRef = useRef<HTMLDivElement | null>(null);
+  const restoredScrollRef = useRef(false);
+  const hasSavedScroll = initialState.scrollTop > 0;
+
+  const [mode, setMode] = useState<ViewMode>(initialState.mode);
+  const [calendarScope, setCalendarScope] = useState<CalendarScope>(initialState.calendarScope);
   const [calendarMenuOpen, setCalendarMenuOpen] = useState(false);
   const calendarMenuRef = useRef<HTMLDivElement | null>(null);
   const [animateMode, setAnimateMode] = useState(false);
-  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("reminder");
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>(initialState.sidebarTab);
   const [showFilters, setShowFilters] = useState(false);
 
   function handleSelectMode(next: ViewMode) {
@@ -153,13 +218,13 @@ export function PlansView() {
   const [savedGroups, setSavedGroups] = useState<PlanGroup[]>([]);
   const [modalDefaultGroup, setModalDefaultGroup] = useState<string | null>(null);
 
-  const [year, setYear] = useState(now.getFullYear());
-  const [monthIndex, setMonthIndex] = useState(now.getMonth());
-  const [selectedDateKey, setSelectedDateKey] = useState(() => toLocalDateKey(now));
+  const [year, setYear] = useState(initialState.year);
+  const [monthIndex, setMonthIndex] = useState(initialState.monthIndex);
+  const [selectedDateKey, setSelectedDateKey] = useState(initialState.selectedDateKey);
   const [scrollToNowToken, setScrollToNowToken] = useState(0);
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
-  const [pickerYear, setPickerYear] = useState(now.getFullYear());
-  const [pickerMonth, setPickerMonth] = useState(now.getMonth());
+  const [pickerYear, setPickerYear] = useState(initialState.year);
+  const [pickerMonth, setPickerMonth] = useState(initialState.monthIndex);
   const monthPickerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -182,9 +247,48 @@ export function PlansView() {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [query, setQuery] = useState("");
-  const [kindFilter, setKindFilter] = useState<PlanKind | "all">("all");
-  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [query, setQuery] = useState(initialState.query);
+  const [kindFilter, setKindFilter] = useState<PlanKind | "all">(initialState.kindFilter);
+  const [tagFilter, setTagFilter] = useState<string | null>(initialState.tagFilter);
+
+  useEffect(() => {
+    saveTabState<PlansTabState>("plans", {
+      mode,
+      calendarScope,
+      sidebarTab,
+      year,
+      monthIndex,
+      selectedDateKey,
+      query,
+      kindFilter,
+      tagFilter,
+    });
+  }, [mode, calendarScope, sidebarTab, year, monthIndex, selectedDateKey, query, kindFilter, tagFilter]);
+
+  useEffect(() => {
+    const persistScroll = () => {
+      const el = plansRootRef.current?.querySelector(".plans-scroll");
+      if (!el) return;
+      saveTabState<PlansTabState>("plans", { scrollTop: Math.max(0, el.scrollTop) });
+    };
+    window.addEventListener("beforeunload", persistScroll);
+    return () => {
+      window.removeEventListener("beforeunload", persistScroll);
+      persistScroll();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasLoaded || restoredScrollRef.current) return;
+    restoredScrollRef.current = true;
+    const savedTop = initialStateRef.current?.scrollTop ?? 0;
+    if (savedTop <= 0) return;
+    const raf = window.requestAnimationFrame(() => {
+      const el = plansRootRef.current?.querySelector(".plans-scroll");
+      if (el) el.scrollTop = savedTop;
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [hasLoaded]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<PlanItem | null>(null);
@@ -802,7 +906,10 @@ export function PlansView() {
   const hasSecondaryFilters = Boolean(query.trim() || kindFilter !== "all" || tagFilter);
 
   return (
-    <div className="flex flex-col gap-5 lg:h-[calc(100dvh-4rem)] lg:flex-row lg:items-stretch lg:overflow-hidden">
+    <div
+      ref={plansRootRef}
+      className="flex flex-col gap-5 lg:h-[calc(100dvh-4rem)] lg:flex-row lg:items-stretch lg:overflow-hidden"
+    >
       {/* Left column: aligned page heading + Kho công việc / Reminder sidebar */}
       <div className="flex w-full shrink-0 flex-col gap-3.5 lg:min-h-0 lg:w-[276px]">
         <h1 className="shrink-0 text-2xl font-bold leading-8 tracking-tight text-slate-900">
@@ -1198,6 +1305,7 @@ export function PlansView() {
                 plans={filteredPlans}
                 focusBucket="all"
                 scrollToTodayToken={scrollToNowToken}
+                skipInitialScroll={hasSavedScroll}
                 onToggleDone={(p) => void handleToggleDone(p)}
                 onToggleStar={(p) => void handleToggleStar(p)}
                 onMoveToDate={(p, key) => void handleMoveToDate(p, key)}
@@ -1235,6 +1343,7 @@ export function PlansView() {
                 selectedDateKey={selectedDateKey}
                 plans={filteredPlans}
                 scrollToNowToken={scrollToNowToken}
+                skipInitialScroll={hasSavedScroll}
                 onSelectDate={handleSelectDate}
                 onOpenDay={handleOpenDayFromWeek}
                 onEdit={openEditModal}

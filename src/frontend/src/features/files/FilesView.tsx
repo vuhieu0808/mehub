@@ -24,7 +24,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { apiDownloadBlob, apiFetch } from "../../lib/api";
+import { ApiError, apiDownloadBlob, apiFetch } from "../../lib/api";
+import { loadTabState, saveTabState } from "../../lib/storage";
 import type {
   BreadcrumbItem,
   FileItem,
@@ -91,6 +92,26 @@ const UPLOAD_CONCURRENCY = 2;
 const DRAG_MIME = "application/x-mehub-file-item";
 const VIEW_MODE_STORAGE_KEY = "mehub_files_view_mode";
 
+interface FilesTabState {
+  currentFolderId: string | null;
+  searchInput: string;
+  typeFilter: FileTypeFilter;
+  tagFilter: string;
+  scrollTop: number;
+}
+
+const DEFAULT_FILES_TAB_STATE: FilesTabState = {
+  currentFolderId: null,
+  searchInput: "",
+  typeFilter: "all",
+  tagFilter: "",
+  scrollTop: 0,
+};
+
+const VALID_FILE_TYPES: ReadonlySet<string> = new Set(
+  FILE_TYPE_OPTIONS.map((opt) => opt.value)
+);
+
 function loadInitialViewMode(): FileViewMode {
   try {
     const saved = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
@@ -107,7 +128,28 @@ interface DraggedItemPayload {
 }
 
 export function FilesView() {
-  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const initialStateRef = useRef<FilesTabState | null>(null);
+  if (initialStateRef.current === null) {
+    const raw = loadTabState<FilesTabState>("files", DEFAULT_FILES_TAB_STATE);
+    initialStateRef.current = {
+      currentFolderId:
+        typeof raw.currentFolderId === "string" && raw.currentFolderId.trim()
+          ? raw.currentFolderId
+          : null,
+      searchInput: typeof raw.searchInput === "string" ? raw.searchInput : "",
+      typeFilter: VALID_FILE_TYPES.has(raw.typeFilter) ? raw.typeFilter : "all",
+      tagFilter: typeof raw.tagFilter === "string" ? raw.tagFilter : "",
+      scrollTop:
+        typeof raw.scrollTop === "number" && Number.isFinite(raw.scrollTop)
+          ? Math.max(0, raw.scrollTop)
+          : 0,
+    };
+  }
+  const initialState = initialStateRef.current;
+
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(
+    initialState.currentFolderId
+  );
   const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbItem[]>([]);
   const [folders, setFolders] = useState<FolderItem[]>([]);
   const [files, setFiles] = useState<FileItem[]>([]);
@@ -117,11 +159,52 @@ export function FilesView() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const [searchInput, setSearchInput] = useState("");
-  const [activeQuery, setActiveQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<FileTypeFilter>("all");
-  const [tagFilter, setTagFilter] = useState("");
+  const [searchInput, setSearchInput] = useState(initialState.searchInput);
+  const [activeQuery, setActiveQuery] = useState(() =>
+    initialState.searchInput.trim()
+  );
+  const [typeFilter, setTypeFilter] = useState<FileTypeFilter>(
+    initialState.typeFilter
+  );
+  const [tagFilter, setTagFilter] = useState(initialState.tagFilter);
   const [availableTags, setAvailableTags] = useState<string[]>([]);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const restoredScrollRef = useRef(false);
+
+  useEffect(() => {
+    saveTabState<FilesTabState>("files", {
+      currentFolderId,
+      searchInput,
+      typeFilter,
+      tagFilter,
+    });
+  }, [currentFolderId, searchInput, typeFilter, tagFilter]);
+
+  useEffect(() => {
+    const persistScroll = () => {
+      const el = scrollContainerRef.current;
+      if (!el) return;
+      saveTabState<FilesTabState>("files", { scrollTop: Math.max(0, el.scrollTop) });
+    };
+    window.addEventListener("beforeunload", persistScroll);
+    return () => {
+      window.removeEventListener("beforeunload", persistScroll);
+      persistScroll();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (loading || restoredScrollRef.current) return;
+    restoredScrollRef.current = true;
+    const savedTop = initialStateRef.current?.scrollTop ?? 0;
+    if (savedTop <= 0) return;
+    const raf = window.requestAnimationFrame(() => {
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = savedTop;
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [loading]);
 
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] =
@@ -248,6 +331,14 @@ export function FilesView() {
         setIsSearch(data.isSearch);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        if (
+          params.folderId &&
+          err instanceof ApiError &&
+          (err.code === "NOT_FOUND" || err.status === 404)
+        ) {
+          setCurrentFolderId(null);
           return;
         }
         setError(mapFileError(err, "Không thể tải danh sách tệp tin."));
@@ -1199,7 +1290,10 @@ export function FilesView() {
       </div>
 
       {/* Scrollable content area with external scrollbar */}
-      <div className="plans-scroll min-h-0 flex-1 overflow-y-auto pt-0.5 pb-4">
+      <div
+        ref={scrollContainerRef}
+        className="plans-scroll min-h-0 flex-1 overflow-y-auto pt-0.5 pb-4"
+      >
 
       {/* Loading / Error / Empty / List states */}
       {loading ? (

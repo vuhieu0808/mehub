@@ -18,6 +18,7 @@ interface PlansTimelineProps {
   plans: PlanItem[];
   focusBucket: "all" | "overdue" | "today" | "high" | "upcoming" | "done";
   scrollToTodayToken?: number;
+  skipInitialScroll?: boolean;
   onToggleDone: (plan: PlanItem) => void;
   onToggleStar: (plan: PlanItem) => void;
   onMoveToDate: (plan: PlanItem, dateKey: string | null) => void;
@@ -45,6 +46,7 @@ export function PlansTimeline({
   plans,
   focusBucket,
   scrollToTodayToken = 0,
+  skipInitialScroll = false,
   onToggleDone,
   onToggleStar,
   onMoveToDate,
@@ -60,6 +62,10 @@ export function PlansTimeline({
 
   // Scroll straight to "Hôm nay" on initial visit / switching into Timeline
   useEffect(() => {
+    if (skipInitialScroll) {
+      hasAutoScrolledRef.current = true;
+      return;
+    }
     if (hasAutoScrolledRef.current) return;
     if (focusBucket !== "all") return;
     const el = todayRowRef.current;
@@ -69,7 +75,7 @@ export function PlansTimeline({
       el.scrollIntoView({ block: "start", behavior: "auto" });
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [focusBucket, plans.length]);
+  }, [focusBucket, plans.length, skipInitialScroll]);
 
   // Smooth scroll to "Hôm nay" whenever user clicks the "Hôm nay" button
   useEffect(() => {

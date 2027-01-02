@@ -9,6 +9,9 @@ interface FlatFolderOption {
   id: string | null;
   name: string;
   depth: number;
+  isLast: boolean;
+  /** For each ancestor depth (1..depth-1): true if that ancestor still has siblings below. */
+  ancestorHasMore: boolean[];
 }
 
 function buildMoveOptions(
@@ -47,20 +50,31 @@ function buildMoveOptions(
   }
 
   const options: FlatFolderOption[] = [
-    { id: null, name: "Thư mục gốc", depth: 0 },
+    { id: null, name: "Thư mục gốc", depth: 0, isLast: true, ancestorHasMore: [] },
   ];
 
-  function visit(parentId: string | null, depth: number) {
+  function visit(parentId: string | null, depth: number, ancestorHasMore: boolean[]) {
     const children = childrenByParent.get(parentId);
     if (!children) return;
-    for (const child of children) {
-      if (excludedIds.has(child.id)) continue;
-      options.push({ id: child.id, name: child.name, depth });
-      visit(child.id, depth + 1);
-    }
+    const visible = children.filter((child) => !excludedIds.has(child.id));
+    visible.forEach((child, index) => {
+      const isLast = index === visible.length - 1;
+      options.push({
+        id: child.id,
+        name: child.name,
+        depth,
+        isLast,
+        ancestorHasMore,
+      });
+      visit(
+        child.id,
+        depth + 1,
+        depth === 0 ? [] : [...ancestorHasMore, !isLast]
+      );
+    });
   }
 
-  visit(null, 1);
+  visit(null, 1, []);
   return options;
 }
 
@@ -178,49 +192,78 @@ export function MoveModal({
           <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
             Chọn thư mục đích
           </p>
-          <div className="plans-scroll max-h-64 space-y-1 overflow-y-auto rounded-2xl border border-slate-900/10 bg-slate-900/[0.03] p-2">
+          <div className="plans-scroll max-h-64 overflow-auto rounded-2xl border border-slate-900/10 bg-slate-900/[0.03] p-2">
             {loading ? (
               <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
                 <Loader2 className="h-4 w-4 animate-spin text-sky-600" />
                 <span>Đang tải cây thư mục…</span>
               </div>
             ) : (
-              options.map((option) => {
-                const isSelected = selectedId === option.id;
-                const isCurrent = currentParentId === option.id;
-                const OptionIcon = option.id === null ? Home : Folder;
-                return (
-                  <button
-                    key={option.id ?? "__root__"}
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => setSelectedId(option.id)}
-                    style={{ paddingLeft: `${12 + option.depth * 18}px` }}
-                    className={`flex w-full items-center justify-between gap-2 rounded-xl py-2 pr-3 text-left text-sm transition-all duration-150 disabled:opacity-60 ${
-                      isSelected
-                        ? "bg-sky-500/15 font-semibold text-sky-800 shadow-[inset_0_0_0_1px_rgba(14,165,233,0.35)]"
-                        : "text-slate-700 hover:bg-slate-900/8 hover:text-slate-900"
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <OptionIcon
-                        className={`h-4 w-4 shrink-0 ${
-                          isSelected ? "text-sky-600" : "text-slate-500"
-                        }`}
-                      />
-                      <span className="truncate">{option.name}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      {isCurrent && (
-                        <span className="rounded-full bg-slate-900/8 px-2 py-0.5 text-[10px] font-medium text-slate-500">
-                          Hiện tại
+              <div className="min-w-full w-max">
+                {options.map((option) => {
+                  const isSelected = selectedId === option.id;
+                  const isCurrent = currentParentId === option.id;
+                  const OptionIcon = option.id === null ? Home : Folder;
+                  return (
+                    <button
+                      key={option.id ?? "__root__"}
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => setSelectedId(option.id)}
+                      className="group flex w-full items-stretch text-left text-sm disabled:opacity-60"
+                    >
+                      {/* Tree connector guides */}
+                      {option.depth > 0 && (
+                        <span className="flex shrink-0 items-stretch pl-3" aria-hidden="true">
+                          {option.ancestorHasMore.map((hasMore, idx) => (
+                            <span
+                              key={idx}
+                              className="relative w-4 shrink-0"
+                            >
+                              {hasMore && (
+                                <span className="absolute top-0 bottom-0 left-[7px] w-px bg-slate-400/50" />
+                              )}
+                            </span>
+                          ))}
+                          <span className="relative w-4 shrink-0">
+                            <span
+                              className={`absolute left-[7px] w-px bg-slate-400/50 ${
+                                option.isLast ? "top-0 h-1/2" : "top-0 bottom-0"
+                              }`}
+                            />
+                            <span className="absolute top-1/2 left-[7px] h-px w-[11px] bg-slate-400/50" />
+                          </span>
                         </span>
                       )}
-                      {isSelected && <Check className="h-4 w-4 text-sky-600" />}
-                    </span>
-                  </button>
-                );
-              })
+
+                      <span
+                        className={`my-0.5 flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl px-2.5 py-1.5 transition-all duration-150 ${
+                          isSelected
+                            ? "bg-sky-500/15 font-semibold text-sky-800 shadow-[inset_0_0_0_1px_rgba(14,165,233,0.35)]"
+                            : "text-slate-700 group-hover:bg-slate-900/8 group-hover:text-slate-900"
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <OptionIcon
+                            className={`h-4 w-4 shrink-0 ${
+                              isSelected ? "text-sky-600" : "text-slate-500"
+                            }`}
+                          />
+                          <span className="whitespace-nowrap">{option.name}</span>
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          {isCurrent && (
+                            <span className="rounded-full bg-slate-900/8 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                              Hiện tại
+                            </span>
+                          )}
+                          {isSelected && <Check className="h-4 w-4 text-sky-600" />}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
         </div>
