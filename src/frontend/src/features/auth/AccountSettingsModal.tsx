@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   CheckCircle2,
+  Eye,
+  EyeOff,
   KeyRound,
   Loader2,
   LogOut,
@@ -49,6 +51,9 @@ export function AccountSettingsModal({
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
@@ -62,6 +67,9 @@ export function AccountSettingsModal({
     setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
+    setShowCurrentPassword(false);
+    setShowNewPassword(false);
+    setShowConfirmPassword(false);
     setPasswordError(null);
     setPasswordSuccess(null);
     setConfirmLogoutAll(false);
@@ -196,40 +204,76 @@ export function AccountSettingsModal({
             <span>Đổi mật khẩu</span>
           </div>
 
-          <input
-            type="password"
-            autoComplete="current-password"
-            required
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            placeholder="Mật khẩu hiện tại"
-            disabled={busy}
-            className="glass-control w-full rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
-          />
+          <div className="relative">
+            <input
+              type={showCurrentPassword ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Mật khẩu hiện tại"
+              disabled={busy}
+              className="glass-control w-full rounded-2xl py-2.5 pr-10 pl-3.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
+            />
+            <button
+              type="button"
+              onClick={() => setShowCurrentPassword((prev) => !prev)}
+              disabled={busy}
+              aria-label={showCurrentPassword ? "Ẩn mật khẩu hiện tại" : "Hiện mật khẩu hiện tại"}
+              title={showCurrentPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+              className="absolute top-1/2 right-2.5 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-900/8 hover:text-slate-900 disabled:opacity-50"
+            >
+              {showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
 
           <div className="grid gap-2.5 sm:grid-cols-2">
-            <input
-              type="password"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Mật khẩu mới (≥ 8 ký tự)"
-              disabled={busy}
-              className="glass-control w-full rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
-            />
-            <input
-              type="password"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Xác nhận mật khẩu mới"
-              disabled={busy}
-              className="glass-control w-full rounded-2xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
-            />
+            <div className="relative">
+              <input
+                type={showNewPassword ? "text" : "password"}
+                autoComplete="new-password"
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Mật khẩu mới (≥ 8 ký tự)"
+                disabled={busy}
+                className="glass-control w-full rounded-2xl py-2.5 pr-10 pl-3.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewPassword((prev) => !prev)}
+                disabled={busy}
+                aria-label={showNewPassword ? "Ẩn mật khẩu mới" : "Hiện mật khẩu mới"}
+                title={showNewPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                className="absolute top-1/2 right-2.5 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-900/8 hover:text-slate-900 disabled:opacity-50"
+              >
+                {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            <div className="relative">
+              <input
+                type={showConfirmPassword ? "text" : "password"}
+                autoComplete="new-password"
+                required
+                minLength={8}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Xác nhận mật khẩu mới"
+                disabled={busy}
+                className="glass-control w-full rounded-2xl py-2.5 pr-10 pl-3.5 text-sm text-slate-900 placeholder:text-slate-500 disabled:opacity-60"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((prev) => !prev)}
+                disabled={busy}
+                aria-label={showConfirmPassword ? "Ẩn mật khẩu xác nhận" : "Hiện mật khẩu xác nhận"}
+                title={showConfirmPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                className="absolute top-1/2 right-2.5 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-900/8 hover:text-slate-900 disabled:opacity-50"
+              >
+                {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           {passwordError && (
